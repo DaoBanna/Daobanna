@@ -754,22 +754,28 @@ const app = {
     openMultiModal: function() {
         document.getElementById('modal-multi').classList.remove('hidden'); 
         document.getElementById('multi-items-body').innerHTML = '';
+        const emptyState = document.getElementById('multi-empty-state');
+        if (emptyState) emptyState.classList.remove('hidden');
+
+        const searchBox = document.getElementById('quick-pick-search');
+        if (searchBox) searchBox.value = '';
 
         const typeSelect = document.getElementById('multi-type'); 
         typeSelect.value = 'ซื้อ';
-        typeSelect.className = "modal-input border border-slate-300 rounded shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-rose-600 w-28 md:w-40";
+        typeSelect.className = "modal-input border border-slate-300 rounded shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-rose-600 w-28 md:w-36";
 
-        typeSelect.onchange = function() { 
-            if (this.value === 'ขาย') { 
-                this.className = "modal-input border border-slate-300 rounded shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-emerald-600 w-28 md:w-40"; 
+        typeSelect.onchange = () => { 
+            if (typeSelect.value === 'ขาย') { 
+                typeSelect.className = "modal-input border border-slate-300 rounded shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-emerald-600 w-28 md:w-36"; 
             } else { 
-                this.className = "modal-input border border-slate-300 rounded shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-rose-600 w-28 md:w-40"; 
-            } 
+                typeSelect.className = "modal-input border border-slate-300 rounded shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-rose-600 w-28 md:w-36"; 
+            }
+            this.renderQuickPick();
         };
 
-        this.addMultiRow(); 
+        this.renderQuickPick();
         this.updateInfoDashboard(null); 
-        document.getElementById('multi-grand-total').textContent = '0';
+        this.calcMultiTotal();
 
         const dateInput = document.getElementById('multi-date'); 
         if (dateInput) { 
@@ -781,167 +787,153 @@ const app = {
         document.getElementById('modal-multi').classList.add('hidden'); 
     },
 
-    createInputHTML: function(type, rowId) {
-        const ph = type === 'cat' ? 'หมวดหมู่' : 'พิมพ์เพื่อค้นหา...';
-        return `<input type="text" name="${type}" class="modal-input w-full border border-slate-300 rounded-lg md:rounded outline-none bg-slate-50 md:bg-white transition focus:ring-2 focus:ring-indigo-500" placeholder="${ph}" onclick="app.showDropdown(this, '${type}')" oninput="app.filterDropdown(this, '${type}')" onchange="app.handleInputChange(this, '${type}')" autocomplete="off">`;
-    },
-
-    showDropdown: function(input, type) {
-        this.filterDropdown(input, type);
-    },
-
-    filterDropdown: function(input, type) {
-        this.activeInput = input;
-        const dropdown = document.getElementById('global-dropdown');
-        const rect = input.getBoundingClientRect();
-
-        dropdown.style.top = (rect.bottom + 5) + 'px';
-        dropdown.style.left = rect.left + 'px';
-        dropdown.style.width = rect.width + 'px';
-
-        const keyword = input.value.trim().toLowerCase();
-        let items = [];
-
-        if (type === 'cat') {
-            items = this.categories;
-        } else {
-            const row = input.closest('.multi-row');
-            const catVal = row.querySelector('[name="cat"]').value.trim();
-            if (catVal) {
-                const catData = this.data.filter(t => t && t.category === catVal);
-                const pCountsLocal = {};
-                catData.forEach(t => {
-                    if (t.product) pCountsLocal[t.product] = (pCountsLocal[t.product] || 0) + 1;
-                });
-                const productsInCat = [...new Set(catData.filter(t => t.product).map(t => t.product))].sort((a, b) => pCountsLocal[b] - pCountsLocal[a]);
-                items = productsInCat.length > 0 ? productsInCat : this.products;
-            } else {
-                items = this.products;
-            }
+    getProductMeta: function(productName, currentType) {
+        const history = this.data.filter(t => t && t.product === productName);
+        if (history.length === 0) {
+            return { category: 'อื่นๆ', unit: 'กก.', price: '' };
         }
+        const latestAny = history[0];
+        const latestByType = history.find(t => t.type === currentType);
+        return {
+            category: latestAny.category || 'อื่นๆ',
+            unit: latestAny.unit || 'กก.',
+            price: latestByType ? latestByType.price : ''
+        };
+    },
 
+    renderQuickPick: function() {
+        const grid = document.getElementById('quick-pick-grid');
+        if (!grid) return;
+
+        const searchEl = document.getElementById('quick-pick-search');
+        const labelEl = document.getElementById('quick-pick-label');
+        const keyword = searchEl ? searchEl.value.trim().toLowerCase() : '';
+        const currentType = document.getElementById('multi-type') ? document.getElementById('multi-type').value : 'ซื้อ';
+
+        let list = [];
         if (keyword) {
-            items = items.filter(item => item && item.toLowerCase().includes(keyword));
-        }
-
-        this.renderDropdownItems(items, type);
-        dropdown.style.display = 'block';
-    },
-
-    renderDropdownItems: function(items, type) {
-        const dropdown = document.getElementById('global-dropdown');
-        let html = `<div class="p-2 border-b border-slate-200 bg-slate-100 text-slate-500 text-xs text-center">พิมพ์ชื่อใหม่ หรือ เลือกจากรายการ</div>`;
-
-        if (items.length === 0) {
-            html += `<div class="p-3 text-indigo-600 font-bold text-sm text-center bg-indigo-50"><i class="fa-solid fa-check-circle"></i> ใช้ชื่อใหม่ที่พิมพ์ได้เลย</div>`;
+            list = this.products.filter(p => {
+                const meta = this.getProductMeta(p, currentType);
+                return p.toLowerCase().includes(keyword) || meta.category.toLowerCase().includes(keyword);
+            });
+            if (labelEl) labelEl.textContent = `พบ ${list.length} รายการ`;
         } else {
-            html += items.map(item => `<div class="dropdown-item text-sm py-3 md:py-2" onclick="app.selectItem('${item.replace(/'/g, "\\'")}', '${type}')">${item}</div>`).join('');
+            list = this.products.slice(0, 24);
+            if (labelEl) labelEl.textContent = `สินค้าประจำ (${list.length})`;
         }
-        dropdown.innerHTML = html;
+
+        let html = list.map(prod => {
+            const meta = this.getProductMeta(prod, currentType);
+            const safeProd = prod.replace(/'/g, "\\'").replace(/"/g, '"');
+            const priceText = meta.price !== '' ? `${Number(meta.price).toLocaleString()} ฿/${meta.unit}` : `-`;
+            return `
+            <button type="button" onclick="app.quickAddProduct('${safeProd}')"
+                class="bg-white hover:bg-indigo-50 active:scale-95 border border-slate-200 hover:border-indigo-400 rounded-xl p-2.5 text-left shadow-sm transition-all flex flex-col justify-between min-h-[72px] group">
+                <div class="font-bold text-slate-800 text-xs md:text-sm leading-tight line-clamp-2 group-hover:text-indigo-700">${prod}</div>
+                <div class="flex justify-between items-end mt-1.5 gap-1">
+                    <span class="text-[10px] text-slate-400 truncate">${meta.category}</span>
+                    <span class="text-[11px] font-bold ${currentType === 'ขาย' ? 'text-emerald-600 bg-emerald-50' : 'text-indigo-600 bg-indigo-50'} px-1.5 py-0.5 rounded shrink-0">${priceText}</span>
+                </div>
+            </button>`;
+        }).join('');
+
+        if (keyword && !list.some(p => p.toLowerCase() === keyword)) {
+            const rawKeyword = searchEl.value.trim();
+            const safeNew = rawKeyword.replace(/'/g, "\\'").replace(/"/g, '"');
+            html += `
+            <button type="button" onclick="app.quickAddProduct('${safeNew}')"
+                class="bg-indigo-50 hover:bg-indigo-100 active:scale-95 border-2 border-dashed border-indigo-300 rounded-xl p-2.5 text-center transition-all flex flex-col items-center justify-center min-h-[72px] text-indigo-700">
+                <i class="fa-solid fa-plus-circle text-lg mb-1"></i>
+                <span class="text-xs font-bold line-clamp-1">เพิ่ม "${rawKeyword}"</span>
+            </button>`;
+        }
+
+        grid.innerHTML = html || `<div class="col-span-full text-center text-slate-400 py-6 text-sm">ไม่พบสินค้า</div>`;
     },
 
-    handleInputChange: function(input, type) {
-        if (type === 'prod') {
-            const val = input.value.trim();
-            if (val) {
-                this.updateInfoDashboard(val);
-                const row = input.closest('.multi-row');
-                const history = this.data.find(t => t && t.product === val);
+    quickAddProduct: function(productName) {
+        const row = this.addMultiRow(productName);
+        this.updateInfoDashboard(productName);
 
-                if (history) {
-                    const catInput = row.querySelector('[name="cat"]');
-                    if (catInput && !catInput.value) catInput.value = history.category || '';
+        const scrollArea = document.getElementById('multi-scroll-area');
+        if (scrollArea) scrollArea.scrollTop = scrollArea.scrollHeight;
 
-                    const unitInput = row.querySelector('[name="unit"]');
-                    if (unitInput && !unitInput.value) unitInput.value = history.unit || 'ชิ้น';
-
-                    const currentType = document.getElementById('multi-type').value;
-                    const priceInput = row.querySelector('[name="price"]');
-                    if (priceInput && !priceInput.value) {
-                        const lastRecord = this.data.filter(t => t && t.product === val && t.type === currentType).sort((a, b) => {
-                            const timeA = a.date ? new Date(a.date).getTime() : 0;
-                            const timeB = b.date ? new Date(b.date).getTime() : 0;
-                            return timeB - timeA;
-                        })[0];
-                        if (lastRecord) {
-                            priceInput.value = lastRecord.price;
-                            this.calcMultiTotal();
-                        }
-                    }
-                }
-            } else {
-                this.updateInfoDashboard(null);
-            }
+        const qtyInput = row.querySelector('[name="qty"]');
+        if (qtyInput) {
+            qtyInput.focus();
+            qtyInput.select();
         }
     },
 
-    selectItem: function(val, type) {
-        if (!this.activeInput) return;
-
-        this.activeInput.value = val; 
-        document.getElementById('global-dropdown').style.display = 'none';
-
-        if (type === 'prod') {
-            this.updateInfoDashboard(val); 
-            const row = this.activeInput.closest('.multi-row'); 
-            const history = this.data.find(t => t && t.product === val);
-
-            if (history) {
-                const catInput = row.querySelector('[name="cat"]'); 
-                if (catInput) catInput.value = history.category || '';
-
-                const unitInput = row.querySelector('[name="unit"]'); 
-                if (unitInput && !unitInput.value) { 
-                    unitInput.value = history.unit || 'ชิ้น'; 
-                }
-
-                const currentType = document.getElementById('multi-type').value; 
-                const priceInput = row.querySelector('[name="price"]');
-                const lastRecord = this.data.filter(t => t && t.product === val && t.type === currentType).sort((a, b) => {
-                    const timeA = a.date ? new Date(a.date).getTime() : 0;
-                    const timeB = b.date ? new Date(b.date).getTime() : 0;
-                    return timeB - timeA;
-                })[0];
-
-                if (lastRecord && priceInput) { 
-                    priceInput.value = lastRecord.price; 
-                    this.calcMultiTotal(); 
-                }
-            }
-        }
-        this.activeInput = null;
-    },
-
-    addMultiRow: function() {
+    addMultiRow: function(productName = '') {
         const tbody = document.getElementById('multi-items-body'); 
+        const emptyState = document.getElementById('multi-empty-state');
+        if (emptyState) emptyState.classList.add('hidden');
+
+        const currentType = document.getElementById('multi-type') ? document.getElementById('multi-type').value : 'ซื้อ';
+        const meta = productName ? this.getProductMeta(productName, currentType) : { category: 'อื่นๆ', unit: 'กก.', price: '' };
         const rowIdx = tbody.children.length + 1; 
-        const rowId = Date.now() + Math.random(); 
         const div = document.createElement('div');
 
-        div.className = "multi-row relative bg-white p-3 md:p-1 border border-slate-200 md:border-b md:border-x-0 md:border-t-0 rounded-xl md:rounded-none mb-3 md:mb-0 shadow-sm md:shadow-none transition-all";
+        div.className = "multi-row relative bg-white p-2.5 md:p-1.5 border border-slate-200 md:border-b md:border-x-0 md:border-t-0 rounded-xl md:rounded-none shadow-sm md:shadow-none transition-all";
         div.innerHTML = `
-            <div class="flex justify-between md:hidden mb-2 pb-2 border-b border-slate-100">
-                <span class="text-xs font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">รายการที่ ${rowIdx}</span>
-                <button onclick="this.closest('.multi-row').remove();app.calcMultiTotal()" class="text-white bg-rose-500 w-6 h-6 flex items-center justify-center rounded-full shadow"><i class="fa-solid fa-times"></i></button>
+            <div class="flex justify-between items-center md:hidden mb-2 pb-1.5 border-b border-slate-100">
+                <span class="text-xs font-bold text-slate-600 row-num">#${rowIdx}</span>
+                <span class="text-[11px] text-slate-400">${meta.category}</span>
+                <button type="button" onclick="app.removeMultiRow(this)" class="text-white bg-rose-500 w-6 h-6 flex items-center justify-center rounded-full shadow"><i class="fa-solid fa-times text-xs"></i></button>
             </div>
             <div class="grid grid-cols-3 md:flex md:flex-row md:items-center gap-2 md:gap-0">
-                <div class="hidden md:block w-8 text-center text-slate-400 text-[10px]">${rowIdx}</div>
-                <div class="col-span-3 md:flex-1 md:px-1 relative"><label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">ชื่อสินค้า</label>${this.createInputHTML('prod', rowId)}</div>
-                <div class="col-span-3 md:w-40 md:px-1"><label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">หมวดหมู่</label>${this.createInputHTML('cat', rowId)}</div>
-                <div class="col-span-1 md:w-20 md:px-1"><label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">ราคา</label><input type="number" inputmode="decimal" name="price" class="modal-input w-full border border-slate-300 rounded-lg md:rounded text-right outline-none focus:ring-2 focus:ring-indigo-500 transition" step="0.01" oninput="app.calcMultiTotal()" onclick="this.select()"></div>
-                <div class="col-span-1 md:w-20 md:px-1"><label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">จำนวน</label><input type="number" inputmode="decimal" name="qty" class="modal-input w-full border border-slate-300 rounded-lg md:rounded text-right outline-none focus:ring-2 focus:ring-indigo-500 transition" step="0.01" oninput="app.calcMultiTotal()" onclick="this.select()"></div>
-                <div class="col-span-1 md:w-16 md:px-1"><label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">หน่วย</label><input type="text" name="unit" class="modal-input w-full border border-slate-300 rounded-lg md:rounded text-center outline-none focus:ring-2 focus:ring-indigo-500 transition" placeholder="หน่วย" onclick="this.select()"></div>
-                <div class="col-span-3 md:w-24 md:px-2 text-right bg-indigo-50 md:bg-transparent p-2 md:p-0 rounded-lg flex flex-row md:flex-col justify-between md:justify-center items-center mt-1 md:mt-0"><span class="md:hidden text-xs text-indigo-400 font-bold">รวมรายการนี้:</span><span class="font-bold text-indigo-600 md:text-slate-700 row-total text-base md:text-sm block">0</span></div>
-                <div class="hidden md:block w-8 text-center"><button onclick="this.closest('.multi-row').remove();app.calcMultiTotal()" class="text-slate-300 hover:text-rose-500 p-1 rounded-full hover:bg-rose-50 transition"><i class="fa-solid fa-trash"></i></button></div>
+                <div class="hidden md:block w-8 text-center text-slate-400 text-xs row-num">${rowIdx}</div>
+                <div class="col-span-3 md:flex-1 md:px-2">
+                    <input type="text" name="prod" value="${productName.replace(/"/g, '"')}" class="modal-input w-full border border-slate-200 rounded-lg md:rounded font-bold text-slate-800 bg-slate-50 focus:bg-white outline-none focus:ring-2 focus:ring-indigo-500" placeholder="ชื่อสินค้า" onfocus="app.updateInfoDashboard(this.value)">
+                    <input type="hidden" name="cat" value="${meta.category.replace(/"/g, '"')}">
+                    <div class="hidden md:block text-[10px] text-slate-400 mt-0.5 pl-1">${meta.category}</div>
+                </div>
+                <div class="col-span-1 md:w-24 md:px-1">
+                    <label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">ราคา</label>
+                    <input type="number" inputmode="decimal" name="price" value="${meta.price}" class="modal-input w-full border border-slate-300 rounded-lg md:rounded text-right outline-none focus:ring-2 focus:ring-indigo-500" step="0.01" oninput="app.calcMultiTotal()" onclick="this.select()">
+                </div>
+                <div class="col-span-1 md:w-24 md:px-1">
+                    <label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">จำนวน</label>
+                    <input type="number" inputmode="decimal" name="qty" class="modal-input w-full border border-indigo-300 bg-indigo-50/30 rounded-lg md:rounded text-right font-bold outline-none focus:ring-2 focus:ring-indigo-500" step="0.01" placeholder="0" oninput="app.calcMultiTotal()" onclick="this.select()">
+                </div>
+                <div class="col-span-1 md:w-16 md:px-1">
+                    <label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">หน่วย</label>
+                    <input type="text" name="unit" value="${meta.unit.replace(/"/g, '"')}" class="modal-input w-full border border-slate-300 rounded-lg md:rounded text-center outline-none focus:ring-2 focus:ring-indigo-500" placeholder="หน่วย" onclick="this.select()">
+                </div>
+                <div class="col-span-3 md:w-24 md:px-2 text-right bg-indigo-50 md:bg-transparent p-1.5 md:p-0 rounded-lg flex flex-row md:flex-col justify-between md:justify-center items-center">
+                    <span class="md:hidden text-xs text-indigo-400 font-bold">รวม:</span>
+                    <span class="font-bold text-indigo-600 md:text-slate-700 row-total text-base md:text-sm block">0</span>
+                </div>
+                <div class="hidden md:block w-8 text-center">
+                    <button type="button" onclick="app.removeMultiRow(this)" class="text-slate-300 hover:text-rose-500 p-1 rounded-full hover:bg-rose-50 transition"><i class="fa-solid fa-trash"></i></button>
+                </div>
             </div>
         `;
         tbody.appendChild(div);
+        this.calcMultiTotal();
+        return div;
+    },
+
+    removeMultiRow: function(btn) {
+        const row = btn.closest('.multi-row');
+        if (row) row.remove();
+        const rows = document.querySelectorAll('.multi-row');
+        rows.forEach((r, idx) => {
+            r.querySelectorAll('.row-num').forEach(el => {
+                el.textContent = el.classList.contains('md:block') ? (idx + 1) : `#${idx + 1}`;
+            });
+        });
+        const emptyState = document.getElementById('multi-empty-state');
+        if (emptyState && rows.length === 0) emptyState.classList.remove('hidden');
+        this.calcMultiTotal();
     },
 
     calcMultiTotal: function() {
         let grandTotal = 0;
+        const rows = document.querySelectorAll('.multi-row');
 
-        document.querySelectorAll('.multi-row').forEach(row => {
+        rows.forEach(row => {
             const p = parseFloat(row.querySelector('[name="price"]').value) || 0; 
             const q = parseFloat(row.querySelector('[name="qty"]').value) || 0; 
             const total = Math.round(p * q); 
@@ -950,9 +942,10 @@ const app = {
         });
 
         const totalDisplay = document.getElementById('multi-grand-total'); 
-        if (totalDisplay) { 
-            totalDisplay.textContent = grandTotal.toLocaleString(); 
-        }
+        if (totalDisplay) totalDisplay.textContent = grandTotal.toLocaleString();
+
+        const countDisplay = document.getElementById('multi-item-count');
+        if (countDisplay) countDisplay.textContent = `(${rows.length})`;
     },
 
     updateInfoDashboard: function(productName) {
