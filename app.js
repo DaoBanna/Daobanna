@@ -21,6 +21,7 @@ const app = {
     lastReceiptData: null,
     isInitialLoad: true,
     isSaving: false,
+    quickCategory: 'all',
 
     init: function() {
         setTimeout(() => { 
@@ -757,22 +758,24 @@ const app = {
         const emptyState = document.getElementById('multi-empty-state');
         if (emptyState) emptyState.classList.remove('hidden');
 
+        this.quickCategory = 'all';
         const searchBox = document.getElementById('quick-pick-search');
         if (searchBox) searchBox.value = '';
 
         const typeSelect = document.getElementById('multi-type'); 
         typeSelect.value = 'ซื้อ';
-        typeSelect.className = "modal-input border border-slate-300 rounded shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-rose-600 w-28 md:w-36";
+        typeSelect.className = "modal-input bg-white/95 border-0 rounded-xl shadow-sm focus:ring-2 focus:ring-indigo-400 outline-none font-bold text-rose-600 w-28 md:w-36";
 
         typeSelect.onchange = () => { 
             if (typeSelect.value === 'ขาย') { 
-                typeSelect.className = "modal-input border border-slate-300 rounded shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-emerald-600 w-28 md:w-36"; 
+                typeSelect.className = "modal-input bg-white/95 border-0 rounded-xl shadow-sm focus:ring-2 focus:ring-indigo-400 outline-none font-bold text-emerald-600 w-28 md:w-36"; 
             } else { 
-                typeSelect.className = "modal-input border border-slate-300 rounded shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-rose-600 w-28 md:w-36"; 
+                typeSelect.className = "modal-input bg-white/95 border-0 rounded-xl shadow-sm focus:ring-2 focus:ring-indigo-400 outline-none font-bold text-rose-600 w-28 md:w-36"; 
             }
             this.renderQuickPick();
         };
 
+        this.renderQuickPickCats();
         this.renderQuickPick();
         this.updateInfoDashboard(null); 
         this.calcMultiTotal();
@@ -785,6 +788,59 @@ const app = {
 
     closeMultiModal: function() { 
         document.getElementById('modal-multi').classList.add('hidden'); 
+    },
+
+    getCategoryTheme: function(category) {
+        const c = (category || '').toLowerCase();
+        if (c.includes('เหล็ก') || c.includes('สแตนเลส') || c.includes('สังกะสี')) {
+            return { border: 'border-l-slate-500', iconBg: 'bg-slate-100 text-slate-600', icon: 'fa-cubes' };
+        }
+        if (c.includes('ทองแดง') || c.includes('ทองเหลือง')) {
+            return { border: 'border-l-amber-500', iconBg: 'bg-amber-100 text-amber-700', icon: 'fa-coins' };
+        }
+        if (c.includes('อลูมิเนียม') || c.includes('กระป๋อง')) {
+            return { border: 'border-l-sky-500', iconBg: 'bg-sky-100 text-sky-600', icon: 'fa-recycle' };
+        }
+        if (c.includes('พลาสติก') || c.includes('ขวดน้ำ')) {
+            return { border: 'border-l-blue-500', iconBg: 'bg-blue-100 text-blue-600', icon: 'fa-bottle-water' };
+        }
+        if (c.includes('แก้ว') || c.includes('เบียร์')) {
+            return { border: 'border-l-emerald-500', iconBg: 'bg-emerald-100 text-emerald-600', icon: 'fa-wine-bottle' };
+        }
+        if (c.includes('กระดาษ') || c.includes('ลัง')) {
+            return { border: 'border-l-orange-400', iconBg: 'bg-orange-100 text-orange-600', icon: 'fa-box-open' };
+        }
+        if (c.includes('สายไฟ') || c.includes('ไฟฟ้า')) {
+            return { border: 'border-l-rose-500', iconBg: 'bg-rose-100 text-rose-600', icon: 'fa-bolt' };
+        }
+        return { border: 'border-l-indigo-500', iconBg: 'bg-indigo-100 text-indigo-600', icon: 'fa-tag' };
+    },
+
+    setQuickCategory: function(cat) {
+        this.quickCategory = cat;
+        this.renderQuickPickCats();
+        this.renderQuickPick();
+    },
+
+    renderQuickPickCats: function() {
+        const container = document.getElementById('quick-pick-cats');
+        if (!container) return;
+
+        const topCats = ['all', ...this.categories.slice(0, 10)];
+        container.innerHTML = topCats.map(cat => {
+            const isActive = (this.quickCategory || 'all') === cat;
+            const label = cat === 'all' ? '⭐ ยอดนิยม' : cat;
+            const safeCat = cat.replace(/'/g, "\\'").replace(/"/g, '"');
+            return `
+            <button type="button" onclick="app.setQuickCategory('${safeCat}')"
+                class="px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                    isActive
+                        ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-200'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }">
+                ${label}
+            </button>`;
+        }).join('');
     },
 
     getProductMeta: function(productName, currentType) {
@@ -809,6 +865,7 @@ const app = {
         const labelEl = document.getElementById('quick-pick-label');
         const keyword = searchEl ? searchEl.value.trim().toLowerCase() : '';
         const currentType = document.getElementById('multi-type') ? document.getElementById('multi-type').value : 'ซื้อ';
+        const activeCat = this.quickCategory || 'all';
 
         let list = [];
         if (keyword) {
@@ -817,22 +874,31 @@ const app = {
                 return p.toLowerCase().includes(keyword) || meta.category.toLowerCase().includes(keyword);
             });
             if (labelEl) labelEl.textContent = `พบ ${list.length} รายการ`;
+        } else if (activeCat !== 'all') {
+            list = this.products.filter(p => this.getProductMeta(p, currentType).category === activeCat);
+            if (labelEl) labelEl.textContent = `${activeCat} (${list.length})`;
         } else {
-            list = this.products.slice(0, 24);
+            list = this.products.slice(0, 25);
             if (labelEl) labelEl.textContent = `สินค้าประจำ (${list.length})`;
         }
 
         let html = list.map(prod => {
             const meta = this.getProductMeta(prod, currentType);
+            const theme = this.getCategoryTheme(meta.category);
             const safeProd = prod.replace(/'/g, "\\'").replace(/"/g, '"');
             const priceText = meta.price !== '' ? `${Number(meta.price).toLocaleString()} ฿/${meta.unit}` : `-`;
             return `
             <button type="button" onclick="app.quickAddProduct('${safeProd}')"
-                class="bg-white hover:bg-indigo-50 active:scale-95 border border-slate-200 hover:border-indigo-400 rounded-xl p-2.5 text-left shadow-sm transition-all flex flex-col justify-between min-h-[72px] group">
-                <div class="font-bold text-slate-800 text-xs md:text-sm leading-tight line-clamp-2 group-hover:text-indigo-700">${prod}</div>
-                <div class="flex justify-between items-end mt-1.5 gap-1">
-                    <span class="text-[10px] text-slate-400 truncate">${meta.category}</span>
-                    <span class="text-[11px] font-bold ${currentType === 'ขาย' ? 'text-emerald-600 bg-emerald-50' : 'text-indigo-600 bg-indigo-50'} px-1.5 py-0.5 rounded shrink-0">${priceText}</span>
+                class="bg-white hover:bg-indigo-50/40 active:scale-[0.97] border border-slate-200/90 border-l-4 ${theme.border} rounded-2xl p-3 text-left shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between min-h-[82px] group">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="font-bold text-slate-800 text-xs md:text-sm leading-snug line-clamp-2 group-hover:text-indigo-700">${prod}</div>
+                    <div class="w-7 h-7 rounded-lg ${theme.iconBg} flex items-center justify-center shrink-0 text-xs">
+                        <i class="fa-solid ${theme.icon}"></i>
+                    </div>
+                </div>
+                <div class="flex justify-between items-center mt-2 gap-1 pt-1.5 border-t border-slate-100">
+                    <span class="text-[10px] text-slate-400 font-medium truncate">${meta.category}</span>
+                    <span class="text-[11px] font-bold ${currentType === 'ขาย' ? 'text-emerald-700 bg-emerald-50 border border-emerald-200/60' : 'text-indigo-700 bg-indigo-50 border border-indigo-200/60'} px-2 py-0.5 rounded-lg shrink-0">${priceText}</span>
                 </div>
             </button>`;
         }).join('');
@@ -842,13 +908,13 @@ const app = {
             const safeNew = rawKeyword.replace(/'/g, "\\'").replace(/"/g, '"');
             html += `
             <button type="button" onclick="app.quickAddProduct('${safeNew}')"
-                class="bg-indigo-50 hover:bg-indigo-100 active:scale-95 border-2 border-dashed border-indigo-300 rounded-xl p-2.5 text-center transition-all flex flex-col items-center justify-center min-h-[72px] text-indigo-700">
-                <i class="fa-solid fa-plus-circle text-lg mb-1"></i>
+                class="bg-indigo-50/80 hover:bg-indigo-100 active:scale-95 border-2 border-dashed border-indigo-300 rounded-2xl p-3 text-center transition-all flex flex-col items-center justify-center min-h-[82px] text-indigo-700">
+                <i class="fa-solid fa-plus-circle text-xl mb-1"></i>
                 <span class="text-xs font-bold line-clamp-1">เพิ่ม "${rawKeyword}"</span>
             </button>`;
         }
 
-        grid.innerHTML = html || `<div class="col-span-full text-center text-slate-400 py-6 text-sm">ไม่พบสินค้า</div>`;
+        grid.innerHTML = html || `<div class="col-span-full text-center text-slate-400 py-8 text-sm">ไม่พบสินค้า</div>`;
     },
 
     quickAddProduct: function(productName) {
@@ -875,7 +941,7 @@ const app = {
         const rowIdx = tbody.children.length + 1; 
         const div = document.createElement('div');
 
-        div.className = "multi-row relative bg-white p-2.5 md:p-1.5 border border-slate-200 md:border-b md:border-x-0 md:border-t-0 rounded-xl md:rounded-none shadow-sm md:shadow-none transition-all";
+        div.className = "multi-row relative bg-white p-2.5 md:px-3 md:py-1.5 border border-slate-200 md:border-b md:border-x-0 md:border-t-0 rounded-xl md:rounded-none shadow-sm md:shadow-none hover:bg-indigo-50/30 transition-all";
         div.innerHTML = `
             <div class="flex justify-between items-center md:hidden mb-2 pb-1.5 border-b border-slate-100">
                 <span class="text-xs font-bold text-slate-600 row-num">#${rowIdx}</span>
@@ -883,30 +949,30 @@ const app = {
                 <button type="button" onclick="app.removeMultiRow(this)" class="text-white bg-rose-500 w-6 h-6 flex items-center justify-center rounded-full shadow"><i class="fa-solid fa-times text-xs"></i></button>
             </div>
             <div class="grid grid-cols-3 md:flex md:flex-row md:items-center gap-2 md:gap-0">
-                <div class="hidden md:block w-8 text-center text-slate-400 text-xs row-num">${rowIdx}</div>
+                <div class="hidden md:block w-8 text-center text-slate-400 text-xs font-bold row-num">${rowIdx}</div>
                 <div class="col-span-3 md:flex-1 md:px-2">
-                    <input type="text" name="prod" value="${productName.replace(/"/g, '"')}" class="modal-input w-full border border-slate-200 rounded-lg md:rounded font-bold text-slate-800 bg-slate-50 focus:bg-white outline-none focus:ring-2 focus:ring-indigo-500" placeholder="ชื่อสินค้า" onfocus="app.updateInfoDashboard(this.value)">
+                    <input type="text" name="prod" value="${productName.replace(/"/g, '"')}" class="modal-input w-full border border-slate-200 rounded-lg font-bold text-slate-800 bg-slate-50/70 focus:bg-white outline-none focus:ring-2 focus:ring-indigo-500" placeholder="ชื่อสินค้า" onfocus="app.updateInfoDashboard(this.value)">
                     <input type="hidden" name="cat" value="${meta.category.replace(/"/g, '"')}">
                     <div class="hidden md:block text-[10px] text-slate-400 mt-0.5 pl-1">${meta.category}</div>
                 </div>
                 <div class="col-span-1 md:w-24 md:px-1">
                     <label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">ราคา</label>
-                    <input type="number" inputmode="decimal" name="price" value="${meta.price}" class="modal-input w-full border border-slate-300 rounded-lg md:rounded text-right outline-none focus:ring-2 focus:ring-indigo-500" step="0.01" oninput="app.calcMultiTotal()" onclick="this.select()">
+                    <input type="number" inputmode="decimal" name="price" value="${meta.price}" class="modal-input w-full border border-slate-300 rounded-lg text-right outline-none focus:ring-2 focus:ring-indigo-500" step="0.01" oninput="app.calcMultiTotal()" onclick="this.select()">
                 </div>
                 <div class="col-span-1 md:w-24 md:px-1">
                     <label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">จำนวน</label>
-                    <input type="number" inputmode="decimal" name="qty" class="modal-input w-full border border-indigo-300 bg-indigo-50/30 rounded-lg md:rounded text-right font-bold outline-none focus:ring-2 focus:ring-indigo-500" step="0.01" placeholder="0" oninput="app.calcMultiTotal()" onclick="this.select()">
+                    <input type="number" inputmode="decimal" name="qty" class="modal-input w-full border-2 border-indigo-300 bg-indigo-50/40 rounded-lg text-right font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-500" step="0.01" placeholder="0" oninput="app.calcMultiTotal()" onclick="this.select()">
                 </div>
                 <div class="col-span-1 md:w-16 md:px-1">
                     <label class="md:hidden text-[10px] text-slate-400 font-bold ml-1">หน่วย</label>
-                    <input type="text" name="unit" value="${meta.unit.replace(/"/g, '"')}" class="modal-input w-full border border-slate-300 rounded-lg md:rounded text-center outline-none focus:ring-2 focus:ring-indigo-500" placeholder="หน่วย" onclick="this.select()">
+                    <input type="text" name="unit" value="${meta.unit.replace(/"/g, '"')}" class="modal-input w-full border border-slate-300 rounded-lg text-center outline-none focus:ring-2 focus:ring-indigo-500" placeholder="หน่วย" onclick="this.select()">
                 </div>
                 <div class="col-span-3 md:w-24 md:px-2 text-right bg-indigo-50 md:bg-transparent p-1.5 md:p-0 rounded-lg flex flex-row md:flex-col justify-between md:justify-center items-center">
                     <span class="md:hidden text-xs text-indigo-400 font-bold">รวม:</span>
-                    <span class="font-bold text-indigo-600 md:text-slate-700 row-total text-base md:text-sm block">0</span>
+                    <span class="font-bold text-indigo-600 md:text-slate-800 row-total text-base md:text-sm block">0</span>
                 </div>
                 <div class="hidden md:block w-8 text-center">
-                    <button type="button" onclick="app.removeMultiRow(this)" class="text-slate-300 hover:text-rose-500 p-1 rounded-full hover:bg-rose-50 transition"><i class="fa-solid fa-trash"></i></button>
+                    <button type="button" onclick="app.removeMultiRow(this)" class="text-slate-300 hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-50 transition"><i class="fa-solid fa-trash"></i></button>
                 </div>
             </div>
         `;
@@ -945,7 +1011,7 @@ const app = {
         if (totalDisplay) totalDisplay.textContent = grandTotal.toLocaleString();
 
         const countDisplay = document.getElementById('multi-item-count');
-        if (countDisplay) countDisplay.textContent = `(${rows.length})`;
+        if (countDisplay) countDisplay.textContent = rows.length;
     },
 
     updateInfoDashboard: function(productName) {
@@ -1035,7 +1101,10 @@ const app = {
         Swal.fire({ title: loadingText, allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
 
         try {
-            const { error: txError } = await db.from('transactions').insert(itemsToInsert);
+            const { data: insertedRows, error: txError } = await db
+                .from('transactions')
+                .insert(itemsToInsert)
+                .select();
             if (txError) throw txError;
 
             if (printRequested) {
@@ -1057,15 +1126,33 @@ const app = {
                 if (qError) throw qError;
             }
 
+            if (insertedRows && insertedRows.length > 0) {
+                insertedRows.forEach(r => {
+                    const newRow = {
+                        ...r,
+                        id: Number(r.id),
+                        date: new Date(r.date).getTime(),
+                        price: Number(r.price),
+                        quantity: Number(r.quantity),
+                        total: Math.round(Number(r.total) || (Number(r.price) * Number(r.quantity)))
+                    };
+                    if (!this.data.some(t => Number(t.id) === newRow.id)) {
+                        this.data.unshift(newRow);
+                    }
+                });
+                localStorage.setItem(CACHE_KEY, JSON.stringify(this.data));
+                localStorage.setItem(CACHE_TIME_KEY, Date.now());
+                this.processData();
+            }
+
             Swal.fire({ 
                 title: 'สำเร็จ!', 
                 text: printRequested ? 'ส่งเข้าคิวพริ้นต์เรียบร้อย' : 'บันทึกข้อมูลเรียบร้อย', 
                 icon: 'success', 
-                timer: 1200, 
+                timer: 1000, 
                 showConfirmButton: false 
             });
             this.closeMultiModal();
-            await this.fetchData(true);
 
         } catch (err) {
             Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
@@ -1407,12 +1494,32 @@ const app = {
         Swal.showLoading();
 
         try {
-            const { error } = await db.from('transactions').update(payload).eq('id', id);
+            const { data: updatedRows, error } = await db
+                .from('transactions')
+                .update(payload)
+                .eq('id', id)
+                .select();
             if (error) throw error;
+
+            if (updatedRows && updatedRows.length > 0) {
+                const r = updatedRows[0];
+                const updatedRow = {
+                    ...r,
+                    id: Number(r.id),
+                    date: new Date(r.date).getTime(),
+                    price: Number(r.price),
+                    quantity: Number(r.quantity),
+                    total: Math.round(Number(r.total) || (Number(r.price) * Number(r.quantity)))
+                };
+                const idx = this.data.findIndex(t => Number(t.id) === updatedRow.id);
+                if (idx !== -1) this.data[idx] = updatedRow;
+                localStorage.setItem(CACHE_KEY, JSON.stringify(this.data));
+                localStorage.setItem(CACHE_TIME_KEY, Date.now());
+                this.processData();
+            }
 
             Swal.fire({ title: 'สำเร็จ', text: 'แก้ไขเรียบร้อย', icon: 'success', timer: 1000, showConfirmButton: false });
             document.getElementById('modal-edit').classList.add('hidden');
-            await this.fetchData(true);
         } catch (err) {
             Swal.fire('Error', err.message, 'error');
         }
@@ -1430,8 +1537,12 @@ const app = {
                     const { error } = await db.from('transactions').delete().eq('id', Number(id));
                     if (error) throw error;
 
+                    this.data = this.data.filter(t => Number(t.id) !== Number(id));
+                    localStorage.setItem(CACHE_KEY, JSON.stringify(this.data));
+                    localStorage.setItem(CACHE_TIME_KEY, Date.now());
+                    this.processData();
+
                     Swal.fire({ title: 'ลบแล้ว', icon: 'success', timer: 1000, showConfirmButton: false });
-                    await this.fetchData(true);
                 } catch (err) {
                     Swal.fire('Error', err.message, 'error');
                 }
