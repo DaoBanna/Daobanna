@@ -6,6 +6,53 @@ const CACHE_KEY = 'stock_pro_data';
 const CACHE_TIME_KEY = 'stock_pro_time';
 const CACHE_EXPIRY_MS = 15 * 60 * 1000;
 
+// ระบบเก็บ Cache ด้วย IndexedDB (รองรับข้อมูลขนาดใหญ่หลายแสนแถว ไม่ติดลิมิต 5MB)
+const cacheDB = {
+    dbPromise: null,
+    open: function() {
+        if (!this.dbPromise) {
+            this.dbPromise = new Promise((resolve, reject) => {
+                const req = indexedDB.open('StockProCacheDB', 1);
+                req.onupgradeneeded = (e) => {
+                    const idb = e.target.result;
+                    if (!idb.objectStoreNames.contains('store')) {
+                        idb.createObjectStore('store');
+                    }
+                };
+                req.onsuccess = (e) => resolve(e.target.result);
+                req.onerror = (e) => reject(e.target.error);
+            });
+        }
+        return this.dbPromise;
+    },
+    get: async function(key) {
+        try {
+            const idb = await this.open();
+            return new Promise((resolve) => {
+                const tx = idb.transaction('store', 'readonly');
+                const req = tx.objectStore('store').get(key);
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+            });
+        } catch {
+            return null;
+        }
+    },
+    set: async function(key, val) {
+        try {
+            const idb = await this.open();
+            return new Promise((resolve) => {
+                const tx = idb.transaction('store', 'readwrite');
+                tx.objectStore('store').put(val, key);
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => resolve(false);
+            });
+        } catch {
+            return false;
+        }
+    }
+};
+
 const app = {
     data: [], 
     categories: [], 
@@ -32,8 +79,15 @@ const app = {
             } 
         }, 50);
 
+        // ล้าง localStorage เก่าทิ้งเพื่อคืนพื้นที่เบราว์เซอร์
+        try {
+            localStorage.removeItem(CACHE_KEY);
+            localStorage.removeItem(CACHE_TIME_KEY);
+        } catch {}
+
         this.fetchData(false);
         this.subscribeRealtime();
+        this.subscribePrinterStatus();
         this.setupListeners();
 
         const multiDate = document.getElementById('multi-date'); 
@@ -67,6 +121,52 @@ const app = {
                     this.activeInput = null; 
                 } 
             }); 
+        }
+    },
+
+    saveCache: function() {
+        cacheDB.set(CACHE_KEY, this.data);
+        cacheDB.set(CACHE_TIME_KEY, Date.now());
+    },
+
+    subscribePrinterStatus: function() {
+        const channel = db.channel('printer-presence');
+        const checkPresence = () => {
+            const state = channel.presenceState();
+            const isOnline = Object.keys(state).length > 0;
+            this.updatePrinterUI(isOnline);
+        };
+
+        channel
+            .on('presence', { event: 'sync' }, checkPresence)
+            .on('presence', { event: 'join' }, checkPresence)
+            .on('presence', { event: 'leave' }, checkPresence)
+            .subscribe((status) => {
+                if (status === 'SUBSCRIBED') {
+                    checkPresence();
+                } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
+                    this.updatePrinterUI(false);
+                }
+            });
+    },
+
+    updatePrinterUI: function(isOnline) {
+        const desktopEl = document.getElementById('printer-status-desktop');
+        const mobileEl = document.getElementById('printer-status-mobile');
+
+        if (desktopEl) {
+            desktopEl.innerHTML = isOnline
+                ? `<span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse shrink-0"></span><span class="text-emerald-400 font-bold">เครื่องพิมพ์ออนไลน์</span>`
+                : `<span class="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0"></span><span class="text-rose-400 font-bold">เครื่องพิมพ์ออฟไลน์</span>`;
+        }
+
+        if (mobileEl) {
+            mobileEl.className = isOnline
+                ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-200';
+            mobileEl.innerHTML = isOnline
+                ? `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> ออนไลน์`
+                : `<span class="w-2 h-2 rounded-full bg-rose-500"></span> ออฟไลน์`;
         }
     },
 
@@ -105,8 +205,7 @@ const app = {
                     this.data = this.data.filter(t => Number(t.id) !== deletedId);
                 }
 
-                localStorage.setItem(CACHE_KEY, JSON.stringify(this.data));
-                localStorage.setItem(CACHE_TIME_KEY, Date.now());
+                this.saveCache();
                 this.processData();
             })
             .subscribe();
@@ -144,11 +243,13 @@ const app = {
     fetchData: async function(forceRefresh = false) {
         try {
             if (!forceRefresh) {
-                const cachedData = localStorage.getItem(CACHE_KEY);
-                const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
+                const [cachedData, cachedTime] = await Promise.all([
+                    cacheDB.get(CACHE_KEY),
+                    cacheDB.get(CACHE_TIME_KEY)
+                ]);
                 
                 if (cachedData && cachedTime && (Date.now() - cachedTime < CACHE_EXPIRY_MS)) {
-                    this.data = JSON.parse(cachedData);
+                    this.data = cachedData;
                     this.processData();
                     return; 
                 }
@@ -194,8 +295,7 @@ const app = {
                 };
             }).filter(t => t.id && !isNaN(t.date));
 
-            localStorage.setItem(CACHE_KEY, JSON.stringify(this.data));
-            localStorage.setItem(CACHE_TIME_KEY, Date.now());
+            this.saveCache();
 
             this.processData();
             if (forceRefresh) Swal.close();
@@ -1140,8 +1240,7 @@ const app = {
                         this.data.unshift(newRow);
                     }
                 });
-                localStorage.setItem(CACHE_KEY, JSON.stringify(this.data));
-                localStorage.setItem(CACHE_TIME_KEY, Date.now());
+                this.saveCache();
                 this.processData();
             }
 
@@ -1513,8 +1612,7 @@ const app = {
                 };
                 const idx = this.data.findIndex(t => Number(t.id) === updatedRow.id);
                 if (idx !== -1) this.data[idx] = updatedRow;
-                localStorage.setItem(CACHE_KEY, JSON.stringify(this.data));
-                localStorage.setItem(CACHE_TIME_KEY, Date.now());
+                this.saveCache();
                 this.processData();
             }
 
@@ -1538,8 +1636,7 @@ const app = {
                     if (error) throw error;
 
                     this.data = this.data.filter(t => Number(t.id) !== Number(id));
-                    localStorage.setItem(CACHE_KEY, JSON.stringify(this.data));
-                    localStorage.setItem(CACHE_TIME_KEY, Date.now());
+                    this.saveCache();
                     this.processData();
 
                     Swal.fire({ title: 'ลบแล้ว', icon: 'success', timer: 1000, showConfirmButton: false });

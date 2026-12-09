@@ -54,6 +54,13 @@
                     <i class="fa-solid fa-warehouse w-6"></i> <span class="ml-2">สต็อกสินค้า</span>
                 </a>
             </nav>
+            <!-- สถานะเครื่องพิมพ์ (Desktop) -->
+            <div class="px-4 py-2.5 bg-[#020617]/60 border-t border-slate-800/80">
+                <div id="printer-status-desktop" class="flex items-center gap-2 text-xs font-medium text-slate-400">
+                    <span class="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0"></span>
+                    <span>กำลังเช็กเครื่องพิมพ์...</span>
+                </div>
+            </div>
             <div class="p-4 bg-[#020617] border-t border-slate-800 flex gap-2">
                 <button onclick="app.fetchData(true)" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded-lg shadow-lg flex items-center justify-center transition-all" title="อัปเดตข้อมูลล่าสุด">
                     <i class="fa-solid fa-rotate"></i>
@@ -66,12 +73,18 @@
 
         <div class="flex-1 flex flex-col h-screen overflow-hidden relative">
             <header class="md:hidden h-14 bg-white shadow-sm flex items-center justify-between px-4 z-30 border-b shrink-0">
-                <span class="font-bold text-slate-800 flex items-center gap-2">
-                    <i class="fa-solid fa-cube text-indigo-600"></i> Stock Pro
-                </span>
-                <div class="flex gap-3 items-center">
+                <div class="flex items-center gap-2">
+                    <span class="font-bold text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-cube text-indigo-600"></i> Stock Pro
+                    </span>
+                    <!-- สถานะเครื่องพิมพ์ (Mobile) -->
+                    <span id="printer-status-mobile" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">
+                        <span class="w-2 h-2 rounded-full bg-slate-400"></span> เครื่องพิมพ์
+                    </span>
+                </div>
+                <div class="flex gap-2 items-center">
                     <button onclick="app.fetchData(true)" class="text-slate-500 hover:text-indigo-600 p-2"><i class="fa-solid fa-rotate"></i></button>
-                    <button onclick="app.openMultiModal()" class="bg-indigo-600 text-white px-4 py-1.5 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md hover:bg-indigo-700 active:scale-95 transition-transform">
+                    <button onclick="app.openMultiModal()" class="bg-indigo-600 text-white px-3.5 py-1.5 rounded-lg text-sm font-bold flex items-center gap-1.5 shadow-md hover:bg-indigo-700 active:scale-95 transition-transform">
                         <i class="fa-solid fa-plus"></i> เพิ่มรายการ
                     </button>
                     <button onclick="app.toggleMobileMenu()" class="text-slate-600 p-2">
@@ -495,6 +508,6 @@
     <div id="global-dropdown"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="app.js"></script>
+    <script src="app.js?v=3"></script>
 </body>
 </html>
