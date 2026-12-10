@@ -63,12 +63,26 @@ const app = {
     currentTab: 'all', 
     sortCol: 'date', 
     sortAsc: false,
-    charts: { trend: null, cat: null }, 
+    charts: { trend: null, cat: null, price: null }, 
     activeInput: null, 
     lastReceiptData: null,
     isInitialLoad: true,
     isSaving: false,
     quickCategory: 'all',
+    priceChartMode: 'year',
+    priceFilterInitialized: false,
+
+    // ฟังก์ชันจัดรูปแบบตัวเลขพร้อมลูกน้ำ
+    fmtDec: function(n, digits = 2) {
+        return Number(n || 0).toLocaleString('en-US', {
+            minimumFractionDigits: digits,
+            maximumFractionDigits: digits
+        });
+    },
+
+    fmtNum: function(n) {
+        return Number(n || 0).toLocaleString('en-US');
+    },
 
     init: function() {
         setTimeout(() => { 
@@ -319,6 +333,7 @@ const app = {
 
         this.populateYearFilters(); 
         this.populateDayFilters();
+        this.populatePriceFilters();
 
         if (this.isInitialLoad) {
             const today = new Date(); 
@@ -332,6 +347,9 @@ const app = {
         this.renderDashboard(); 
         this.applyFilters(); 
         this.renderStock();
+        if (!document.getElementById('view-price-chart').classList.contains('hidden')) {
+            this.renderPriceChart();
+        }
     },
 
     populateYearFilters: function() {
@@ -345,9 +363,11 @@ const app = {
         const html = '<option value="all">ทุกปี</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
         const dashY = document.getElementById('dash-year');
         const filterY = document.getElementById('filter-year');
+        const priceY = document.getElementById('price-year');
 
         const prevDashY = dashY ? dashY.value : null;
         const prevFilterY = filterY ? filterY.value : null;
+        const prevPriceY = priceY ? priceY.value : null;
 
         if (filterY) {
             filterY.innerHTML = html;
@@ -356,6 +376,10 @@ const app = {
         if (dashY) {
             dashY.innerHTML = html;
             if (prevDashY) dashY.value = prevDashY;
+        }
+        if (priceY) {
+            priceY.innerHTML = html;
+            priceY.value = prevPriceY || currentYear;
         }
     },
 
@@ -378,6 +402,355 @@ const app = {
         }
     },
 
+    // --- ฟังก์ชันสำหรับหน้า กราฟราคาซื้อ-ขาย ---
+    populatePriceFilters: function() {
+        const catEl = document.getElementById('price-category');
+        const prodEl = document.getElementById('price-product');
+        const monthEl = document.getElementById('price-month');
+        if (!catEl || !prodEl) return;
+
+        const prevCat = catEl.value;
+        const prevProd = prodEl.value;
+
+        catEl.innerHTML = '<option value="all">ทุกหมวดหมู่</option>' +
+            this.categories.map(c => `<option value="${c.replace(/"/g, '"')}">${c}</option>`).join('');
+
+        if (!this.priceFilterInitialized) {
+            catEl.value = 'all';
+            if (monthEl) monthEl.value = new Date().getMonth();
+            this.updatePriceProductOptions('all', this.products.includes('ทองแดง') ? 'ทองแดง' : (this.products[0] || 'all'));
+            this.priceFilterInitialized = true;
+        } else {
+            catEl.value = prevCat && [...catEl.options].some(o => o.value === prevCat) ? prevCat : 'all';
+            this.updatePriceProductOptions(catEl.value, prevProd);
+        }
+    },
+
+    updatePriceProductOptions: function(selectedCat, preferredProd = null) {
+        const prodEl = document.getElementById('price-product');
+        if (!prodEl) return;
+
+        let prods = this.products;
+        if (selectedCat && selectedCat !== 'all') {
+            const set = new Set(this.data.filter(t => t && t.category === selectedCat && t.product).map(t => t.product));
+            prods = this.products.filter(p => set.has(p));
+        }
+
+        prodEl.innerHTML = '<option value="all">ทุกสินค้าในหมวดนี้</option>' +
+            prods.map(p => `<option value="${p.replace(/"/g, '"')}">${p}</option>`).join('');
+
+        if (preferredProd && prods.includes(preferredProd)) {
+            prodEl.value = preferredProd;
+        } else if (selectedCat === 'all' && prods.includes('ทองแดง') && !preferredProd) {
+            prodEl.value = 'ทองแดง';
+        } else if (preferredProd === 'all') {
+            prodEl.value = 'all';
+        } else {
+            prodEl.value = prods.length === 1 ? prods[0] : 'all';
+        }
+    },
+
+    onPriceCategoryChange: function() {
+        const catVal = document.getElementById('price-category').value;
+        this.updatePriceProductOptions(catVal, 'all');
+        this.renderPriceChart();
+    },
+
+    setPriceMode: function(mode) {
+        this.priceChartMode = mode;
+        const btnYear = document.getElementById('price-mode-year');
+        const btnMonth = document.getElementById('price-mode-month');
+        const monthWrap = document.getElementById('price-month-wrap');
+        const yearEl = document.getElementById('price-year');
+
+        if (mode === 'year') {
+            btnYear.className = 'px-3 py-1.5 rounded-lg font-bold transition bg-indigo-600 text-white shadow-sm';
+            btnMonth.className = 'px-3 py-1.5 rounded-lg font-bold transition text-slate-500 hover:bg-slate-50';
+            if (monthWrap) monthWrap.classList.add('hidden');
+        } else {
+            btnMonth.className = 'px-3 py-1.5 rounded-lg font-bold transition bg-indigo-600 text-white shadow-sm';
+            btnYear.className = 'px-3 py-1.5 rounded-lg font-bold transition text-slate-500 hover:bg-slate-50';
+            if (monthWrap) monthWrap.classList.remove('hidden');
+            if (yearEl && yearEl.value === 'all') {
+                yearEl.value = new Date().getFullYear();
+            }
+        }
+        this.renderPriceChart();
+    },
+
+    renderPriceChart: function() {
+        const yearEl = document.getElementById('price-year');
+        const monthEl = document.getElementById('price-month');
+        const catEl = document.getElementById('price-category');
+        const prodEl = document.getElementById('price-product');
+        const canvas = document.getElementById('chart-price-history');
+        const emptyEl = document.getElementById('empty-price-chart');
+        if (!canvas || !yearEl || !catEl || !prodEl) return;
+
+        const selectedYear = yearEl.value;
+        const selectedMonth = monthEl ? Number(monthEl.value) : new Date().getMonth();
+        const selectedCat = catEl.value;
+        const selectedProd = prodEl.value;
+        const mode = this.priceChartMode || 'year';
+
+        const filtered = this.data.filter(t => {
+            if (!t || !t.date || isNaN(t.price) || t.price <= 0) return false;
+            if (selectedCat !== 'all' && t.category !== selectedCat) return false;
+            if (selectedProd !== 'all' && t.product !== selectedProd) return false;
+
+            const d = new Date(t.date);
+            if (isNaN(d.getTime())) return false;
+            if (selectedYear !== 'all' && d.getFullYear() != selectedYear) return false;
+            if (mode === 'month' && d.getMonth() !== selectedMonth) return false;
+            return true;
+        });
+
+        // อัปเดตชื่อกราฟ
+        const titleTarget = selectedProd !== 'all' ? selectedProd : (selectedCat !== 'all' ? `หมวดหมู่: ${selectedCat}` : 'สินค้าทั้งหมด');
+        const monthNames = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+        const periodText = mode === 'month'
+            ? `${monthNames[selectedMonth]} ${selectedYear === 'all' ? 'ทุกปี' : selectedYear}`
+            : (selectedYear === 'all' ? 'ทุกปี (รายเดือน)' : `ปี ${selectedYear} (รายเดือน)`);
+
+        const titleEl = document.getElementById('price-chart-title');
+        const subEl = document.getElementById('price-chart-subtitle');
+        if (titleEl) titleEl.textContent = `แนวโน้มราคา: ${titleTarget}`;
+        if (subEl) subEl.textContent = `ช่วงเวลา: ${periodText} (ราคาเฉลี่ยต่อหน่วย)`;
+
+        // คำนวณ KPI พร้อมลูกน้ำครบทุกตัว
+        const buyRows = filtered.filter(t => t.type === 'ซื้อ');
+        const sellRows = filtered.filter(t => t.type === 'ขาย');
+        const avgBuy = buyRows.length ? buyRows.reduce((s, t) => s + t.price, 0) / buyRows.length : null;
+        const avgSell = sellRows.length ? sellRows.reduce((s, t) => s + t.price, 0) / sellRows.length : null;
+
+        document.getElementById('price-kpi-buy').textContent = avgBuy !== null ? this.fmtDec(avgBuy) + ' ฿' : '-';
+        document.getElementById('price-kpi-sell').textContent = avgSell !== null ? this.fmtDec(avgSell) + ' ฿' : '-';
+        document.getElementById('price-kpi-diff').textContent = (avgBuy !== null && avgSell !== null)
+            ? ((avgSell - avgBuy) >= 0 ? '+' : '') + this.fmtDec(avgSell - avgBuy) + ' ฿'
+            : '-';
+
+        document.getElementById('price-kpi-buy-range').textContent = buyRows.length
+            ? `ต่ำสุด ${this.fmtNum(Math.min(...buyRows.map(t => t.price)))} / สูงสุด ${this.fmtNum(Math.max(...buyRows.map(t => t.price)))} ฿`
+            : 'ยังไม่มีรายการซื้อ';
+
+        document.getElementById('price-kpi-sell-range').textContent = sellRows.length
+            ? `ต่ำสุด ${this.fmtNum(Math.min(...sellRows.map(t => t.price)))} / สูงสุด ${this.fmtNum(Math.max(...sellRows.map(t => t.price)))} ฿`
+            : 'ยังไม่มีรายการขาย';
+
+        document.getElementById('price-kpi-count').textContent = `ซื้อ ${this.fmtNum(buyRows.length)} ครั้ง • ขาย ${this.fmtNum(sellRows.length)} ครั้ง`;
+
+        // อัปเดตการ์ดจัดอันดับ 5 อันดับกำไรสูงสุด & ยอดขายสูงสุด
+        this.renderPriceRankings(selectedYear, selectedMonth, selectedCat, mode);
+
+        if (this.charts.price) {
+            this.charts.price.destroy();
+            this.charts.price = null;
+        }
+
+        if (filtered.length === 0) {
+            canvas.style.display = 'none';
+            if (emptyEl) emptyEl.classList.remove('hidden');
+            return;
+        }
+
+        canvas.style.display = 'block';
+        if (emptyEl) emptyEl.classList.add('hidden');
+
+        // จัดกลุ่มข้อมูลตามแกน X
+        const grouped = {};
+        filtered.forEach(t => {
+            const d = new Date(t.date);
+            let key;
+            if (mode === 'month') {
+                key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            } else {
+                key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            }
+            if (!grouped[key]) grouped[key] = { buySum: 0, buyCnt: 0, sellSum: 0, sellCnt: 0 };
+            if (t.type === 'ซื้อ') {
+                grouped[key].buySum += t.price;
+                grouped[key].buyCnt += 1;
+            } else if (t.type === 'ขาย') {
+                grouped[key].sellSum += t.price;
+                grouped[key].sellCnt += 1;
+            }
+        });
+
+        const sortedKeys = Object.keys(grouped).sort();
+        const labels = sortedKeys.map(k => {
+            const parts = k.split('-');
+            if (mode === 'month') return `${parts[2]}/${parts[1]}`;
+            return `${monthNames[Number(parts[1]) - 1]} ${parts[0].slice(-2)}`;
+        });
+
+        const buySeries = sortedKeys.map(k => grouped[k].buyCnt ? Number((grouped[k].buySum / grouped[k].buyCnt).toFixed(2)) : null);
+        const sellSeries = sortedKeys.map(k => grouped[k].sellCnt ? Number((grouped[k].sellSum / grouped[k].sellCnt).toFixed(2)) : null);
+
+        const ctx = canvas.getContext('2d');
+        this.charts.price = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'ราคาซื้อเฉลี่ย (฿)',
+                        data: buySeries,
+                        borderColor: '#f43f5e',
+                        backgroundColor: 'rgba(244, 63, 94, 0.12)',
+                        borderWidth: 2.5,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        tension: 0.25,
+                        spanGaps: true,
+                        fill: true
+                    },
+                    {
+                        label: 'ราคาขายเฉลี่ย (฿)',
+                        data: sellSeries,
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                        borderWidth: 2.5,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        tension: 0.25,
+                        spanGaps: true,
+                        fill: true
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { position: 'top', align: 'end' },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y !== null ? this.fmtDec(ctx.parsed.y) + ' ฿' : '-'}`
+                        }
+                    }
+                },
+                scales: {
+                    x: { grid: { display: false } },
+                    y: {
+                        grid: { borderDash: [5, 5] },
+                        beginAtZero: false,
+                        ticks: { callback: (val) => this.fmtNum(val) + ' ฿' }
+                    }
+                }
+            }
+        });
+    },
+
+    selectProductForChart: function(productName) {
+        const prodEl = document.getElementById('price-product');
+        if (prodEl) {
+            prodEl.value = productName;
+            this.renderPriceChart();
+        }
+    },
+
+    renderPriceRankings: function(selectedYear, selectedMonth, selectedCat, mode) {
+        const profitEl = document.getElementById('top-profit-list');
+        const salesEl = document.getElementById('top-sales-list');
+        if (!profitEl || !salesEl) return;
+
+        const stats = {};
+        this.data.forEach(t => {
+            if (!t || !t.date || !t.product || isNaN(t.price) || t.price <= 0) return;
+            if (selectedCat !== 'all' && t.category !== selectedCat) return;
+
+            const d = new Date(t.date);
+            if (isNaN(d.getTime())) return;
+            if (selectedYear !== 'all' && d.getFullYear() != selectedYear) return;
+            if (mode === 'month' && d.getMonth() !== selectedMonth) return;
+
+            if (!stats[t.product]) {
+                stats[t.product] = {
+                    product: t.product,
+                    unit: t.unit || 'กก.',
+                    buySum: 0,
+                    buyCnt: 0,
+                    sellSum: 0,
+                    sellCnt: 0,
+                    sellQty: 0,
+                    sellTotal: 0
+                };
+            }
+            if (t.type === 'ซื้อ') {
+                stats[t.product].buySum += t.price;
+                stats[t.product].buyCnt += 1;
+            } else if (t.type === 'ขาย') {
+                stats[t.product].sellSum += t.price;
+                stats[t.product].sellCnt += 1;
+                stats[t.product].sellQty += (t.quantity || 0);
+                stats[t.product].sellTotal += Math.round(t.total || (t.price * (t.quantity || 0)));
+            }
+        });
+
+        // 5 อันดับสินค้าทำกำไรสูงสุด (ต้องมีทั้งซื้อและขาย)
+        const profitList = Object.values(stats)
+            .filter(s => s.buyCnt > 0 && s.sellCnt > 0)
+            .map(s => {
+                const avgBuy = s.buySum / s.buyCnt;
+                const avgSell = s.sellSum / s.sellCnt;
+                const spread = avgSell - avgBuy;
+                const estProfit = Math.round(spread * s.sellQty);
+                return { ...s, avgBuy, avgSell, spread, estProfit };
+            })
+            .sort((a, b) => b.estProfit - a.estProfit)
+            .slice(0, 5);
+
+        // 5 อันดับสินค้ายอดขายสูงสุด
+        const salesList = Object.values(stats)
+            .filter(s => s.sellCnt > 0 && s.sellTotal > 0)
+            .map(s => ({
+                ...s,
+                avgSell: s.sellSum / s.sellCnt
+            }))
+            .sort((a, b) => b.sellTotal - a.sellTotal)
+            .slice(0, 5);
+
+        const emptyProfitHtml = `<div class="text-center text-slate-400 text-xs py-6">ต้องมีทั้งรายการซื้อและขายในช่วงเวลานี้</div>`;
+        const emptySalesHtml = `<div class="text-center text-slate-400 text-xs py-6">ยังไม่มีรายการขายในช่วงเวลานี้</div>`;
+
+        profitEl.innerHTML = profitList.length ? profitList.map((item, i) => {
+            const safeProd = item.product.replace(/'/g, "\\'").replace(/"/g, '"');
+            return `
+            <button type="button" onclick="app.selectProductForChart('${safeProd}')"
+                class="w-full flex items-center justify-between p-2.5 rounded-xl border border-slate-100 hover:border-indigo-200 hover:bg-indigo-50/40 transition text-left">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-6 h-6 rounded-full ${i === 0 ? 'bg-amber-400 text-white' : 'bg-slate-100 text-slate-600'} text-xs font-bold flex items-center justify-center shrink-0">${i + 1}</span>
+                    <div class="min-w-0">
+                        <div class="font-bold text-slate-800 text-xs md:text-sm truncate">${item.product}</div>
+                        <div class="text-[10px] text-slate-400">ขายไป ${this.fmtNum(Math.round(item.sellQty))} ${item.unit} • ส่วนต่าง ${item.spread >= 0 ? '+' : ''}${this.fmtDec(item.spread)} ฿</div>
+                    </div>
+                </div>
+                <div class="text-right shrink-0 pl-2">
+                    <div class="font-extrabold text-sm ${item.estProfit >= 0 ? 'text-indigo-600' : 'text-rose-500'}">${item.estProfit >= 0 ? '+' : ''}${this.fmtNum(item.estProfit)} ฿</div>
+                </div>
+            </button>`;
+        }).join('') : emptyProfitHtml;
+
+        salesEl.innerHTML = salesList.length ? salesList.map((item, i) => {
+            const safeProd = item.product.replace(/'/g, "\\'").replace(/"/g, '"');
+            return `
+            <button type="button" onclick="app.selectProductForChart('${safeProd}')"
+                class="w-full flex items-center justify-between p-2.5 rounded-xl border border-slate-100 hover:border-emerald-200 hover:bg-emerald-50/40 transition text-left">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-6 h-6 rounded-full ${i === 0 ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-600'} text-xs font-bold flex items-center justify-center shrink-0">${i + 1}</span>
+                    <div class="min-w-0">
+                        <div class="font-bold text-slate-800 text-xs md:text-sm truncate">${item.product}</div>
+                        <div class="text-[10px] text-slate-400">ขายไป ${this.fmtNum(Math.round(item.sellQty))} ${item.unit} (${this.fmtNum(item.sellCnt)} ครั้ง) • เฉลี่ย ${this.fmtDec(item.avgSell)} ฿</div>
+                    </div>
+                </div>
+                <div class="text-right shrink-0 pl-2">
+                    <div class="font-extrabold text-sm text-emerald-600">${this.fmtNum(item.sellTotal)} ฿</div>
+                </div>
+            </button>`;
+        }).join('') : emptySalesHtml;
+    },
+
     switchView: function(viewId) {
         document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
         const target = document.getElementById('view-' + viewId);
@@ -398,6 +771,8 @@ const app = {
         if (viewId === 'dashboard') { 
             if (target) target.classList.remove('opacity-0'); 
             this.renderDashboard(); 
+        } else if (viewId === 'price-chart') {
+            this.renderPriceChart();
         }
     },
 
@@ -420,6 +795,7 @@ const app = {
         const dSingle = dSingleEl && dSingleEl.value ? dSingleEl.value : null;
         const dStart = dStartEl && dStartEl.value ? dStartEl.value : null;
         const dEnd = dEndEl && dEndEl.value ? dEndEl.value : null;
+        const hasExactDateFilter = Boolean(dSingle || dStart || dEnd);
 
         const filtered = this.data.filter(t => {
             if (!t || !t.date) return false;
@@ -431,9 +807,12 @@ const app = {
             const dayStr = String(d.getDate()).padStart(2, '0');
             const dateStr = `${yearStr}-${monthStr}-${dayStr}`;
 
-            if (dSingle && dateStr !== dSingle) return false; 
-            if (dStart && dateStr < dStart) return false; 
-            if (dEnd && dateStr > dEnd) return false;
+            if (hasExactDateFilter) {
+                if (dSingle && dateStr !== dSingle) return false; 
+                if (dStart && dateStr < dStart) return false; 
+                if (dEnd && dateStr > dEnd) return false;
+                return true;
+            }
 
             const matchY = y === 'all' || d.getFullYear() == y; 
             const matchM = m === 'all' || d.getMonth() == m; 
@@ -505,7 +884,7 @@ const app = {
                             </div>
                             <div class="flex flex-col items-center justify-center px-2 border-x border-slate-100 min-w-[75px] shrink-0">
                                 <div class="mb-1">${badge}</div>
-                                <div class="text-[10px] text-slate-500 whitespace-nowrap">${(t.price || 0).toLocaleString()} x ${t.quantity || 0}</div>
+                                <div class="text-[10px] text-slate-500 whitespace-nowrap">${(t.price || 0).toLocaleString()} x ${(t.quantity || 0).toLocaleString()}</div>
                                 <div class="text-[9px] text-slate-400">${t.unit || ''}</div>
                             </div>
                             <div class="flex flex-col items-end justify-center pl-2 min-w-[70px] shrink-0">
@@ -526,10 +905,10 @@ const app = {
             `}).join('');
         }
 
-        this.renderCharts(filtered);
+        this.renderCharts(filtered, hasExactDateFilter);
     },
 
-    renderCharts: function(data) {
+    renderCharts: function(data, hasExactDateFilter = false) {
         const ctxTrend = document.getElementById('chart-trend').getContext('2d');
         const emptyTrend = document.getElementById('empty-trend');
         if (this.charts.trend) { 
@@ -538,13 +917,13 @@ const app = {
 
         const groupedData = {};
         let hasTrendData = false;
+        const isYearView = !hasExactDateFilter && document.getElementById('dash-month').value === 'all';
         data.forEach(t => {
             if (!t || !t.date) return;
             const d = new Date(t.date);
             if (isNaN(d.getTime())) return;
             
             hasTrendData = true;
-            const isYearView = document.getElementById('dash-month').value === 'all';
             const key = isYearView 
                 ? `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, '0')}` 
                 : `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, '0')}-${d.getDate().toString().padStart(2, '0')}`;
@@ -681,6 +1060,7 @@ const app = {
         const dSingle = dSingleEl && dSingleEl.value ? dSingleEl.value : null;
         const dStart = dStartEl && dStartEl.value ? dStartEl.value : null;
         const dEnd = dEndEl && dEndEl.value ? dEndEl.value : null;
+        const hasExactDateFilter = Boolean(dSingle || dStart || dEnd);
 
         let temp = this.data.filter(t => {
             if (!t) return false;
@@ -700,9 +1080,12 @@ const app = {
             const dayStr = String(d.getDate()).padStart(2, '0');
             const dateStr = `${yearStr}-${monthStr}-${dayStr}`;
 
-            if (dSingle && dateStr !== dSingle) return false; 
-            if (dStart && dateStr < dStart) return false; 
-            if (dEnd && dateStr > dEnd) return false;
+            if (hasExactDateFilter) {
+                if (dSingle && dateStr !== dSingle) return false; 
+                if (dStart && dateStr < dStart) return false; 
+                if (dEnd && dateStr > dEnd) return false;
+                return matchSearch && matchTab;
+            }
 
             const matchY = y === 'all' || d.getFullYear() == y; 
             const matchM = m === 'all' || d.getMonth() == m; 
@@ -787,7 +1170,7 @@ const app = {
 
                         <div class="flex flex-col items-center justify-center px-2 border-x border-slate-100 min-w-[75px] shrink-0">
                             <div class="mb-1">${badge}</div>
-                            <div class="text-[10px] text-slate-500 whitespace-nowrap">${(t.price || 0).toLocaleString()} x ${t.quantity || 0}</div>
+                            <div class="text-[10px] text-slate-500 whitespace-nowrap">${(t.price || 0).toLocaleString()} x ${(t.quantity || 0).toLocaleString()}</div>
                             <div class="text-[9px] text-slate-400">${t.unit || ''}</div>
                         </div>
 
@@ -812,7 +1195,7 @@ const app = {
                     <div class="text-[10px] md:text-xs text-slate-400">${t.category || '-'}</div>
                 </td>
                 <td class="hidden md:table-cell p-3 md:p-4 text-right">${(t.price || 0).toLocaleString()}</td>
-                <td class="hidden md:table-cell p-3 md:p-4 text-right">${t.quantity || 0} ${t.unit || ''}</td>
+                <td class="hidden md:table-cell p-3 md:p-4 text-right">${(t.quantity || 0).toLocaleString()} ${t.unit || ''}</td>
                 <td class="hidden md:table-cell p-3 md:p-4 text-right font-bold text-slate-700">${displayTotal.toLocaleString()}</td>
                 <td class="hidden md:table-cell p-3 md:p-4 text-center whitespace-nowrap">
                     <button class="text-indigo-500 hover:text-indigo-700 mx-1 p-1.5 bg-indigo-50 rounded-full transition" onclick="app.reprintReceipt(${t.date}, '${t.type}')" title="พิมพ์ใบเสร็จ"><i class="fa-solid fa-print"></i></button>
@@ -836,7 +1219,7 @@ const app = {
         }
 
         div.innerHTML = `
-            <span>หน้า ${this.currentPage}/${totalPages} (${this.filteredData.length} รายการ)</span>
+            <span>หน้า ${this.fmtNum(this.currentPage)}/${this.fmtNum(totalPages)} (${this.fmtNum(this.filteredData.length)} รายการ)</span>
             <div class="space-x-1">
                 <button onclick="app.changePage(-1)" class="px-3 py-1 border border-slate-200 rounded hover:bg-slate-100 transition" ${this.currentPage === 1 ? 'disabled' : ''}>ก่อนหน้า</button>
                 <button onclick="app.changePage(1)" class="px-3 py-1 border border-slate-200 rounded hover:bg-slate-100 transition" ${this.currentPage >= totalPages ? 'disabled' : ''}>ถัดไป</button>
@@ -1306,7 +1689,7 @@ const app = {
             <div class="flex justify-between text-xs py-1 border-b border-dashed border-slate-200">
                 <div>
                     <div class="font-bold text-slate-700">${item.product}</div>
-                    <div class="text-[11px] text-slate-400">${item.quantity} ${item.unit} x ${Number(item.price).toLocaleString()}</div>
+                    <div class="text-[11px] text-slate-400">${Number(item.quantity).toLocaleString()} ${item.unit} x ${Number(item.price).toLocaleString()}</div>
                 </div>
                 <div class="font-bold text-slate-700 self-end">${itemTotal.toLocaleString()} ฿</div>
             </div>
@@ -1432,7 +1815,7 @@ const app = {
                 currentY += 30;
 
                 ctx.font = '22px "Sarabun", sans-serif'; 
-                ctx.fillText(`  ${item.quantity} ${item.unit} x ${item.price.toLocaleString()}`, 10, currentY);
+                ctx.fillText(`  ${Number(item.quantity).toLocaleString()} ${item.unit} x ${item.price.toLocaleString()}`, 10, currentY);
 
                 ctx.textAlign = 'right'; 
                 ctx.fillText(itemTotal.toLocaleString(), width - 10, currentY);

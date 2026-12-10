@@ -53,6 +53,9 @@
                 <a href="#" onclick="app.switchView('stock')" class="nav-item flex items-center px-4 py-2.5 rounded-lg transition-all hover:bg-white/10 hover:text-white" id="nav-stock">
                     <i class="fa-solid fa-warehouse w-6"></i> <span class="ml-2">สต็อกสินค้า</span>
                 </a>
+                <a href="#" onclick="app.switchView('price-chart')" class="nav-item flex items-center px-4 py-2.5 rounded-lg transition-all hover:bg-white/10 hover:text-white" id="nav-price-chart">
+                    <i class="fa-solid fa-chart-line w-6"></i> <span class="ml-2">กราฟราคาซื้อ-ขาย</span>
+                </a>
             </nav>
             <!-- สถานะเครื่องพิมพ์ (Desktop) -->
             <div class="px-4 py-2.5 bg-[#020617]/60 border-t border-slate-800/80">
@@ -105,9 +108,14 @@
                     <a href="#" onclick="app.switchView('stock'); app.toggleMobileMenu();" class="text-slate-300 text-lg py-2 flex items-center gap-3">
                         <i class="fa-solid fa-warehouse w-6"></i> สต็อกสินค้า
                     </a>
+                    <a href="#" onclick="app.switchView('price-chart'); app.toggleMobileMenu();" class="text-slate-300 text-lg py-2 flex items-center gap-3">
+                        <i class="fa-solid fa-chart-line w-6"></i> กราฟราคาซื้อ-ขาย
+                    </a>
                 </div>
             </div>
+
             <main class="flex-1 overflow-x-hidden overflow-y-auto bg-[#f1f5f9] p-4 md:p-8 relative">
+                <!-- หน้าภาพรวม -->
                 <div id="view-dashboard" class="view-section space-y-6 opacity-0 transition-opacity duration-300">
                     <div class="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 mb-6">
                         <div>
@@ -203,7 +211,7 @@
                                 <canvas id="chart-trend" class="w-full h-full z-10"></canvas>
                                 <div id="empty-trend" class="hidden absolute text-slate-400 flex flex-col items-center">
                                     <i class="fa-solid fa-chart-line text-4xl mb-2 opacity-30"></i>
-                                    <span class="text-sm font-medium">ยังไม่มีข้อมูลในเดือนนี้</span>
+                                    <span class="text-sm font-medium">ยังไม่มีข้อมูลในช่วงนี้</span>
                                 </div>
                             </div>
                         </div>
@@ -240,6 +248,7 @@
                     </div>
                 </div>
 
+                <!-- หน้ารายการซื้อ-ขาย -->
                 <div id="view-transactions" class="view-section hidden space-y-4 md:space-y-6">
                     <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 md:gap-4">
                         <div>
@@ -346,6 +355,8 @@
                         <div id="pagination" class="p-3 md:p-4 flex justify-between items-center bg-white border-t border-slate-200 text-[10px] md:text-sm text-slate-500"></div>
                     </div>
                 </div>
+
+                <!-- หน้าสต็อกสินค้า -->
                 <div id="view-stock" class="view-section hidden space-y-4 md:space-y-6">
                     <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
                         <div>
@@ -358,10 +369,135 @@
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-6" id="stock-cards"></div>
                 </div>
+
+                <!-- หน้ากราฟราคาซื้อ-ขาย -->
+                <div id="view-price-chart" class="view-section hidden space-y-5">
+                    <div class="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+                        <div>
+                            <h2 class="text-xl md:text-2xl font-bold text-slate-800">กราฟราคาซื้อ-ขาย</h2>
+                            <p class="text-slate-500 text-xs md:text-sm">ติดตามความเคลื่อนไหวราคาซื้อและราคาขายเฉลี่ยรายเดือน / รายปี</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto">
+                            <!-- โหมดรายปี / รายเดือน -->
+                            <div class="flex bg-white p-1 rounded-xl border border-slate-200 shadow-sm text-xs">
+                                <button type="button" onclick="app.setPriceMode('year')" id="price-mode-year" class="px-3 py-1.5 rounded-lg font-bold transition bg-indigo-600 text-white shadow-sm">รายปี</button>
+                                <button type="button" onclick="app.setPriceMode('month')" id="price-mode-month" class="px-3 py-1.5 rounded-lg font-bold transition text-slate-500 hover:bg-slate-50">รายเดือน</button>
+                            </div>
+                            <!-- ตัวกรอง ปี / เดือน -->
+                            <div class="flex items-center gap-1.5 bg-white p-1.5 rounded-xl shadow-sm border border-slate-200">
+                                <select id="price-year" onchange="app.renderPriceChart()" class="p-1 text-xs font-medium bg-transparent text-slate-700 outline-none"></select>
+                                <div id="price-month-wrap" class="hidden flex items-center gap-1.5">
+                                    <div class="w-px h-4 bg-slate-200"></div>
+                                    <select id="price-month" onchange="app.renderPriceChart()" class="p-1 text-xs font-medium bg-transparent text-slate-700 outline-none">
+                                        <option value="0">มกราคม</option>
+                                        <option value="1">กุมภาพันธ์</option>
+                                        <option value="2">มีนาคม</option>
+                                        <option value="3">เมษายน</option>
+                                        <option value="4">พฤษภาคม</option>
+                                        <option value="5">มิถุนายน</option>
+                                        <option value="6">กรกฎาคม</option>
+                                        <option value="7">สิงหาคม</option>
+                                        <option value="8">กันยายน</option>
+                                        <option value="9">ตุลาคม</option>
+                                        <option value="10">พฤศจิกายน</option>
+                                        <option value="11">ธันวาคม</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <!-- ตัวกรอง หมวดหมู่ / ชื่อสินค้า -->
+                            <div class="flex items-center gap-1.5 bg-white p-1.5 rounded-xl shadow-sm border border-slate-200 flex-1 sm:flex-none">
+                                <select id="price-category" onchange="app.onPriceCategoryChange()" class="p-1 text-xs font-medium bg-transparent text-slate-700 outline-none max-w-[140px]"></select>
+                                <div class="w-px h-4 bg-slate-200"></div>
+                                <select id="price-product" onchange="app.renderPriceChart()" class="p-1 text-xs font-bold bg-transparent text-indigo-700 outline-none flex-1 sm:min-w-[140px]"></select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- การ์ดสรุปราคา -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 relative overflow-hidden">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="text-slate-500 text-xs font-bold mb-1">ราคาซื้อเฉลี่ย</p>
+                                    <h3 class="text-2xl md:text-3xl font-extrabold text-rose-500" id="price-kpi-buy">-</h3>
+                                    <p class="text-[11px] text-slate-400 mt-1" id="price-kpi-buy-range">ต่ำสุด - / สูงสุด -</p>
+                                </div>
+                                <div class="p-3 bg-rose-50 text-rose-500 rounded-xl">
+                                    <i class="fa-solid fa-arrow-trend-down text-xl"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 relative overflow-hidden">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="text-slate-500 text-xs font-bold mb-1">ราคาขายเฉลี่ย</p>
+                                    <h3 class="text-2xl md:text-3xl font-extrabold text-emerald-600" id="price-kpi-sell">-</h3>
+                                    <p class="text-[11px] text-slate-400 mt-1" id="price-kpi-sell-range">ต่ำสุด - / สูงสุด -</p>
+                                </div>
+                                <div class="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+                                    <i class="fa-solid fa-arrow-trend-up text-xl"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 relative overflow-hidden">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="text-slate-500 text-xs font-bold mb-1">ส่วนต่างเฉลี่ย (ขาย - ซื้อ)</p>
+                                    <h3 class="text-2xl md:text-3xl font-extrabold text-indigo-600" id="price-kpi-diff">-</h3>
+                                    <p class="text-[11px] text-slate-400 mt-1" id="price-kpi-count">จำนวนรายการ: 0</p>
+                                </div>
+                                <div class="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                                    <i class="fa-solid fa-scale-balanced text-xl"></i>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- กราฟเส้นแสดงราคาซื้อ-ขาย -->
+                    <div class="bg-white p-4 md:p-6 rounded-2xl shadow-sm border border-slate-200">
+                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
+                            <h3 class="font-bold text-sm md:text-base text-slate-700" id="price-chart-title">แนวโน้มราคา: ทองแดง</h3>
+                            <span class="text-xs text-slate-400" id="price-chart-subtitle">แสดงราคาเฉลี่ยต่อหน่วย (บาท)</span>
+                        </div>
+                        <div class="h-80 md:h-[380px] flex justify-center items-center relative">
+                            <canvas id="chart-price-history" class="w-full h-full z-10"></canvas>
+                            <div id="empty-price-chart" class="hidden absolute text-slate-400 flex flex-col items-center">
+                                <i class="fa-solid fa-chart-line text-4xl mb-2 opacity-30"></i>
+                                <span class="text-sm font-medium">ไม่มีข้อมูลราคาในช่วงเวลาที่เลือก</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- การ์ดจัดอันดับ: กำไรสูงสุด & ยอดขายสูงสุด -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div class="bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-slate-200">
+                            <div class="flex justify-between items-center mb-3 pb-2 border-b border-slate-100">
+                                <h3 class="font-bold text-sm md:text-base text-slate-700 flex items-center gap-2">
+                                    <span class="w-7 h-7 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center text-xs"><i class="fa-solid fa-trophy"></i></span>
+                                    5 อันดับสินค้าทำกำไรสูงสุด
+                                </h3>
+                                <span class="text-[11px] text-slate-400">คลิกเพื่อดูกราฟ</span>
+                            </div>
+                            <div id="top-profit-list" class="space-y-2"></div>
+                        </div>
+
+                        <div class="bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-slate-200">
+                            <div class="flex justify-between items-center mb-3 pb-2 border-b border-slate-100">
+                                <h3 class="font-bold text-sm md:text-base text-slate-700 flex items-center gap-2">
+                                    <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center text-xs"><i class="fa-solid fa-sack-dollar"></i></span>
+                                    5 อันดับสินค้ายอดขายสูงสุด
+                                </h3>
+                                <span class="text-[11px] text-slate-400">คลิกเพื่อดูกราฟ</span>
+                            </div>
+                            <div id="top-sales-list" class="space-y-2"></div>
+                        </div>
+                    </div>
+                </div>
             </main>
         </div>
     </div>
 
+    <!-- Modal เพิ่มรายการ (POS Split View) -->
     <div id="modal-multi" class="fixed inset-0 bg-slate-900/80 hidden z-[110] flex items-end md:items-center justify-center p-0 md:p-4 backdrop-blur-sm transition-opacity">
         <div class="bg-white w-full h-[95vh] md:h-[92vh] md:max-w-5xl flex flex-col relative overflow-hidden rounded-t-3xl md:rounded-3xl shadow-2xl border border-slate-200/50" id="modal-content">
             <div class="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-4 py-3 md:px-6 md:py-3.5 flex justify-between items-center flex-shrink-0 gap-2">
@@ -458,6 +594,7 @@
         </div>
     </div>
 
+    <!-- Modal แก้ไขรายการ -->
     <div id="modal-edit" class="fixed inset-0 bg-slate-900/80 hidden z-[130] flex items-center justify-center p-4 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-4 md:p-6">
             <h3 class="font-bold text-base md:text-lg mb-3 md:mb-4 text-slate-800 border-b pb-2">แก้ไขรายการ</h3>
@@ -508,6 +645,6 @@
     <div id="global-dropdown"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="app.js?v=3"></script>
+    <script src="app.js?v=6"></script>
 </body>
 </html>
