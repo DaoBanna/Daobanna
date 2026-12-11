@@ -4,6 +4,7 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const CACHE_KEY = 'stock_pro_data';
 const CACHE_TIME_KEY = 'stock_pro_time';
+const EXPENSE_CACHE_KEY = 'stock_pro_expenses';
 
 const cacheDB = {
     dbPromise: null,
@@ -53,6 +54,7 @@ const cacheDB = {
 
 const app = {
     data: [],
+    expenses: [],
     categories: [],
     products: [],
     filteredData: [],
@@ -70,6 +72,7 @@ const app = {
     quickCategory: 'all',
     priceChartMode: 'year',
     priceFilterInitialized: false,
+    dailyCloseMode: 'day',
 
     fmtDec: function(n, digits = 2) {
         return Number(n || 0).toLocaleString('en-US', {
@@ -207,6 +210,7 @@ const app = {
 
     saveCache: function() {
         cacheDB.set(CACHE_KEY, this.data);
+        cacheDB.set(EXPENSE_CACHE_KEY, this.expenses);
         cacheDB.set(CACHE_TIME_KEY, Date.now());
     },
 
@@ -291,6 +295,36 @@ const app = {
                 this.saveCache();
                 this.processData();
             })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, (payload) => {
+                if (payload.eventType === 'INSERT') {
+                    const newRow = {
+                        id: Number(payload.new.id),
+                        date: new Date(payload.new.date).getTime(),
+                        category: payload.new.category || 'อื่นๆ',
+                        description: payload.new.description || '',
+                        amount: Number(payload.new.amount || 0)
+                    };
+                    if (!this.expenses.some(e => Number(e.id) === newRow.id)) {
+                        this.expenses.unshift(newRow);
+                    }
+                } else if (payload.eventType === 'UPDATE') {
+                    const updatedRow = {
+                        id: Number(payload.new.id),
+                        date: new Date(payload.new.date).getTime(),
+                        category: payload.new.category || 'อื่นๆ',
+                        description: payload.new.description || '',
+                        amount: Number(payload.new.amount || 0)
+                    };
+                    const idx = this.expenses.findIndex(e => Number(e.id) === updatedRow.id);
+                    if (idx !== -1) this.expenses[idx] = updatedRow;
+                } else if (payload.eventType === 'DELETE') {
+                    const deletedId = Number(payload.old.id);
+                    this.expenses = this.expenses.filter(e => Number(e.id) !== deletedId);
+                }
+
+                this.saveCache();
+                this.processData();
+            })
             .subscribe();
     },
 
@@ -329,7 +363,13 @@ const app = {
 
         try {
             if (!forceRefresh) {
-                const cachedData = await cacheDB.get(CACHE_KEY);
+                const [cachedData, cachedExpenses] = await Promise.all([
+                    cacheDB.get(CACHE_KEY),
+                    cacheDB.get(EXPENSE_CACHE_KEY)
+                ]);
+                if (cachedExpenses && cachedExpenses.length > 0 && this.expenses.length === 0) {
+                    this.expenses = cachedExpenses;
+                }
                 if (cachedData && cachedData.length > 0 && this.data.length === 0) {
                     this.data = cachedData;
                     this.processData();
@@ -375,6 +415,22 @@ const app = {
                 };
             }).filter(t => t.id && !isNaN(t.date));
 
+            const { data: expRows, error: expError } = await db
+                .from('expenses')
+                .select('*')
+                .order('date', { ascending: false })
+                .order('id', { ascending: false });
+
+            if (!expError && expRows) {
+                this.expenses = expRows.map(r => ({
+                    id: Number(r.id),
+                    date: new Date(r.date).getTime(),
+                    category: r.category || 'อื่นๆ',
+                    description: r.description || '',
+                    amount: Number(r.amount || 0)
+                })).filter(e => e.id && !isNaN(e.date));
+            }
+
             this.saveCache();
             this.processData();
             if (forceRefresh) Swal.close();
@@ -388,6 +444,13 @@ const app = {
 
     processData: function() {
         this.data.sort((a, b) => {
+            const timeA = a && a.date ? Number(a.date) : 0;
+            const timeB = b && b.date ? Number(b.date) : 0;
+            if (timeA !== timeB) return timeB - timeA;
+            return Number(b.id || 0) - Number(a.id || 0);
+        });
+
+        this.expenses.sort((a, b) => {
             const timeA = a && a.date ? Number(a.date) : 0;
             const timeB = b && b.date ? Number(b.date) : 0;
             if (timeA !== timeB) return timeB - timeA;
@@ -413,17 +476,189 @@ const app = {
             const today = new Date();
             const yEl = document.getElementById('dash-year');
             const mEl = document.getElementById('dash-month');
+            const expY = document.getElementById('exp-year');
+            const expM = document.getElementById('exp-month');
             if (yEl) yEl.value = today.getFullYear();
             if (mEl) mEl.value = today.getMonth();
+            if (expY) expY.value = today.getFullYear();
+            if (expM) expM.value = today.getMonth();
             this.isInitialLoad = false;
         }
 
         this.renderDashboard();
         this.applyFilters();
         this.renderStock();
+        this.renderExpenses();
         if (!document.getElementById('view-price-chart').classList.contains('hidden')) {
             this.renderPriceChart();
         }
+    },
+
+    openExpenseModal: function(id = null) {
+        const titleEl = document.getElementById('modal-expense-title');
+        const idEl = document.getElementById('exp-id');
+        const dateEl = document.getElementById('exp-date');
+        const catEl = document.getElementById('exp-category');
+        const descEl = document.getElementById('exp-desc');
+        const amountEl = document.getElementById('exp-amount');
+
+        if (id) {
+            const item = this.expenses.find(e => Number(e.id) === Number(id));
+            if (!item) return;
+            titleEl.textContent = 'แก้ไขค่าใช้จ่ายร้าน';
+            idEl.value = item.id;
+            const d = new Date(item.date);
+            dateEl.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            catEl.value = item.category || 'อื่นๆ';
+            descEl.value = item.description || '';
+            amountEl.value = item.amount || '';
+        } else {
+            titleEl.textContent = 'บันทึกค่าใช้จ่ายร้าน';
+            idEl.value = '';
+            const now = new Date();
+            dateEl.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            catEl.value = 'ค่าน้ำมัน';
+            descEl.value = '';
+            amountEl.value = '';
+        }
+
+        document.getElementById('modal-expense').classList.remove('hidden');
+        setTimeout(() => amountEl.focus(), 100);
+    },
+
+    saveExpense: async function() {
+        const id = document.getElementById('exp-id').value;
+        const dateVal = document.getElementById('exp-date').value;
+        const category = document.getElementById('exp-category').value;
+        const description = document.getElementById('exp-desc').value.trim();
+        const amount = parseFloat(document.getElementById('exp-amount').value);
+
+        if (!dateVal || isNaN(amount) || amount <= 0) {
+            return Swal.fire('ข้อมูลไม่ครบ', 'กรุณาระบุวันที่และจำนวนเงินให้ถูกต้อง', 'warning');
+        }
+
+        const now = new Date();
+        const [y, m, d] = dateVal.split('-').map(Number);
+        const finalDate = new Date(y, m - 1, d, now.getHours(), now.getMinutes(), now.getSeconds());
+        const payload = {
+            date: finalDate.toISOString(),
+            category: category,
+            description: description || null,
+            amount: Math.round(amount)
+        };
+
+        Swal.fire({ title: 'กำลังบันทึก...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+        try {
+            if (id) {
+                const { data: updated, error } = await db.from('expenses').update(payload).eq('id', Number(id)).select();
+                if (error) throw error;
+                if (updated && updated.length > 0) {
+                    const r = updated[0];
+                    const row = { id: Number(r.id), date: new Date(r.date).getTime(), category: r.category, description: r.description || '', amount: Number(r.amount) };
+                    const idx = this.expenses.findIndex(e => Number(e.id) === row.id);
+                    if (idx !== -1) this.expenses[idx] = row;
+                }
+            } else {
+                const { data: inserted, error } = await db.from('expenses').insert([payload]).select();
+                if (error) throw error;
+                if (inserted && inserted.length > 0) {
+                    const r = inserted[0];
+                    const row = { id: Number(r.id), date: new Date(r.date).getTime(), category: r.category, description: r.description || '', amount: Number(r.amount) };
+                    if (!this.expenses.some(e => Number(e.id) === row.id)) {
+                        this.expenses.unshift(row);
+                    }
+                }
+            }
+
+            this.saveCache();
+            this.processData();
+            document.getElementById('modal-expense').classList.add('hidden');
+            Swal.fire({ title: 'บันทึกเรียบร้อย!', icon: 'success', timer: 1000, showConfirmButton: false });
+        } catch (err) {
+            Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
+        }
+    },
+
+    deleteExpense: function(id) {
+        Swal.fire({
+            title: 'ยืนยันลบค่าใช้จ่าย?',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#f43f5e'
+        }).then(async (r) => {
+            if (r.isConfirmed) {
+                try {
+                    const { error } = await db.from('expenses').delete().eq('id', Number(id));
+                    if (error) throw error;
+                    this.expenses = this.expenses.filter(e => Number(e.id) !== Number(id));
+                    this.saveCache();
+                    this.processData();
+                    Swal.fire({ title: 'ลบแล้ว', icon: 'success', timer: 1000, showConfirmButton: false });
+                } catch (err) {
+                    Swal.fire('Error', err.message, 'error');
+                }
+            }
+        });
+    },
+
+    renderExpenses: function() {
+        const tbody = document.getElementById('table-expenses');
+        const totalEl = document.getElementById('exp-total-display');
+        if (!tbody) return;
+
+        const search = (document.getElementById('exp-search')?.value || '').toLowerCase();
+        const y = document.getElementById('exp-year')?.value || 'all';
+        const m = document.getElementById('exp-month')?.value || 'all';
+
+        const filtered = this.expenses.filter(e => {
+            if (!e || !e.date) return false;
+            const d = new Date(e.date);
+            if (isNaN(d.getTime())) return false;
+            const matchY = y === 'all' || d.getFullYear() == y;
+            const matchM = m === 'all' || d.getMonth() == m;
+            const matchS = !search || (e.category || '').toLowerCase().includes(search) || (e.description || '').toLowerCase().includes(search);
+            return matchY && matchM && matchS;
+        });
+
+        const totalAmt = filtered.reduce((s, e) => s + Math.round(e.amount || 0), 0);
+        if (totalEl) totalEl.textContent = `${this.fmtNum(totalAmt)} ฿`;
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = `<tr class="block md:table-row"><td colspan="5" class="p-8 text-center text-slate-400 block md:table-cell">ยังไม่มีรายการค่าใช้จ่ายในช่วงนี้</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = filtered.map(e => {
+            const d = new Date(e.date);
+            const dateStr = d.toLocaleDateString('th-TH');
+            const timeStr = d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+            return `
+            <tr class="block md:table-row bg-white border border-slate-200 md:border-b md:border-slate-100 md:border-x-0 md:border-t-0 rounded-lg md:rounded-none mb-3 md:mb-0 shadow-sm md:shadow-none hover:bg-slate-50 transition">
+                <td class="md:hidden p-3 block">
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="min-w-0 pr-2">
+                            <span class="inline-block bg-amber-100 text-amber-700 px-2 py-0.5 rounded text-[10px] font-bold mb-1">${e.category}</span>
+                            <div class="font-bold text-sm text-slate-800 truncate">${e.description || '-'}</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5"><i class="fa-regular fa-clock"></i> ${dateStr} ${timeStr}</div>
+                        </div>
+                        <div class="font-extrabold text-base text-amber-600 shrink-0">${this.fmtNum(Math.round(e.amount))} ฿</div>
+                    </div>
+                    <div class="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2">
+                        <button class="text-amber-600 py-1.5 bg-amber-50 rounded-md text-xs font-medium hover:bg-amber-100 transition" onclick="app.openExpenseModal(${e.id})"><i class="fa-solid fa-edit mr-1"></i>แก้ไข</button>
+                        <button class="text-rose-500 py-1.5 bg-rose-50 rounded-md text-xs font-medium hover:bg-rose-100 transition" onclick="app.deleteExpense(${e.id})"><i class="fa-solid fa-trash mr-1"></i>ลบ</button>
+                    </div>
+                </td>
+                <td class="hidden md:table-cell p-4 text-slate-500 text-sm">${dateStr} <span class="text-[10px] text-slate-400 block">${timeStr}</span></td>
+                <td class="hidden md:table-cell p-4"><span class="bg-amber-100 text-amber-700 px-2.5 py-1 rounded-lg text-xs font-bold">${e.category}</span></td>
+                <td class="hidden md:table-cell p-4 text-slate-700 text-sm">${e.description || '-'}</td>
+                <td class="hidden md:table-cell p-4 text-right font-bold text-amber-600">${this.fmtNum(Math.round(e.amount))} ฿</td>
+                <td class="hidden md:table-cell p-4 text-center whitespace-nowrap">
+                    <button class="text-amber-500 hover:text-amber-700 mx-1 p-1.5 bg-amber-50 rounded-full transition" onclick="app.openExpenseModal(${e.id})" title="แก้ไข"><i class="fa-solid fa-edit"></i></button>
+                    <button class="text-rose-400 hover:text-rose-600 mx-1 p-1.5 bg-rose-50 rounded-full transition" onclick="app.deleteExpense(${e.id})" title="ลบ"><i class="fa-solid fa-trash"></i></button>
+                </td>
+            </tr>`;
+        }).join('');
     },
 
     downloadCSV: function(rows, filename) {
@@ -474,8 +709,6 @@ const app = {
         this.downloadCSV(this.data, `stock_pro_backup_${today}.csv`);
     },
 
-    dailyCloseMode: 'day',
-
     openDailyCloseModal: function() {
         const now = new Date();
         const yyyy = now.getFullYear();
@@ -517,16 +750,19 @@ const app = {
         const dateVal = document.getElementById('dc-date-input')?.value || '';
         const monthVal = document.getElementById('dc-month-input')?.value || '';
 
-        const matchedItems = this.data.filter(t => {
-            if (!t || !t.date) return false;
-            const d = new Date(t.date);
+        const matchDate = (ts) => {
+            if (!ts) return false;
+            const d = new Date(ts);
             if (isNaN(d.getTime())) return false;
             const yyyy = d.getFullYear();
             const mm = String(d.getMonth() + 1).padStart(2, '0');
             const dd = String(d.getDate()).padStart(2, '0');
             if (mode === 'day') return `${yyyy}-${mm}-${dd}` === dateVal;
             return `${yyyy}-${mm}` === monthVal;
-        });
+        };
+
+        const matchedItems = this.data.filter(t => t && matchDate(t.date));
+        const matchedExpenses = this.expenses.filter(e => e && matchDate(e.date));
 
         let periodLabel = '-';
         if (mode === 'day' && dateVal) {
@@ -541,7 +777,8 @@ const app = {
         const sellItems = matchedItems.filter(t => t.type === 'ขาย');
         const totalBuy = buyItems.reduce((s, t) => s + Math.round(t.total || 0), 0);
         const totalSell = sellItems.reduce((s, t) => s + Math.round(t.total || 0), 0);
-        const netCash = totalSell - totalBuy;
+        const totalExp = matchedExpenses.reduce((s, e) => s + Math.round(e.amount || 0), 0);
+        const netCash = totalSell - totalBuy - totalExp;
 
         const buyBills = new Set(buyItems.map(t => t.date)).size;
         const sellBills = new Set(sellItems.map(t => t.date)).size;
@@ -575,28 +812,48 @@ const app = {
             `).join('');
         };
 
+        const renderExpList = (list) => {
+            if (list.length === 0) {
+                return `<div class="text-center text-xs text-slate-400 py-3">ไม่มีค่าใช้จ่ายร้านในช่วงเวลานี้</div>`;
+            }
+            return list.map(e => `
+                <div class="flex items-center justify-between py-2 border-b border-slate-100 last:border-0 text-xs">
+                    <div class="min-w-0 pr-2">
+                        <div class="font-bold text-slate-700 truncate">${e.category}</div>
+                        <div class="text-[11px] text-slate-400 truncate">${e.description || '-'}</div>
+                    </div>
+                    <div class="font-bold text-amber-600 shrink-0">${this.fmtNum(Math.round(e.amount))} ฿</div>
+                </div>
+            `).join('');
+        };
+
         const buySummary = groupByProduct(buyItems);
         const sellSummary = groupByProduct(sellItems);
         const periodWord = mode === 'day' ? 'วันนี้' : 'เดือนนี้';
 
         document.getElementById('daily-close-date').textContent = periodLabel;
         document.getElementById('daily-close-body').innerHTML = `
-            <div class="grid grid-cols-2 gap-3">
-                <div class="bg-rose-50 border border-rose-100 p-3.5 rounded-2xl">
-                    <div class="text-xs text-rose-500 font-bold mb-1">จ่ายซื้อออก (${periodWord})</div>
-                    <div class="text-xl font-extrabold text-rose-600">${this.fmtNum(totalBuy)} ฿</div>
-                    <div class="text-[11px] text-rose-400 mt-1">${this.fmtNum(buyBills)} บิล (${this.fmtNum(buyItems.length)} รายการ)</div>
+            <div class="grid grid-cols-3 gap-2">
+                <div class="bg-rose-50 border border-rose-100 p-3 rounded-2xl">
+                    <div class="text-[11px] text-rose-500 font-bold mb-1">ซื้อออก (${periodWord})</div>
+                    <div class="text-base sm:text-lg font-extrabold text-rose-600">${this.fmtNum(totalBuy)} ฿</div>
+                    <div class="text-[10px] text-rose-400 mt-0.5">${this.fmtNum(buyBills)} บิล</div>
                 </div>
-                <div class="bg-emerald-50 border border-emerald-100 p-3.5 rounded-2xl">
-                    <div class="text-xs text-emerald-600 font-bold mb-1">รับขายเข้า (${periodWord})</div>
-                    <div class="text-xl font-extrabold text-emerald-600">${this.fmtNum(totalSell)} ฿</div>
-                    <div class="text-[11px] text-emerald-500 mt-1">${this.fmtNum(sellBills)} บิล (${this.fmtNum(sellItems.length)} รายการ)</div>
+                <div class="bg-emerald-50 border border-emerald-100 p-3 rounded-2xl">
+                    <div class="text-[11px] text-emerald-600 font-bold mb-1">ขายเข้า (${periodWord})</div>
+                    <div class="text-base sm:text-lg font-extrabold text-emerald-600">${this.fmtNum(totalSell)} ฿</div>
+                    <div class="text-[10px] text-emerald-500 mt-0.5">${this.fmtNum(sellBills)} บิล</div>
+                </div>
+                <div class="bg-amber-50 border border-amber-100 p-3 rounded-2xl">
+                    <div class="text-[11px] text-amber-600 font-bold mb-1">ค่าใช้จ่ายร้าน</div>
+                    <div class="text-base sm:text-lg font-extrabold text-amber-600">${this.fmtNum(totalExp)} ฿</div>
+                    <div class="text-[10px] text-amber-500 mt-0.5">${this.fmtNum(matchedExpenses.length)} รายการ</div>
                 </div>
             </div>
             <div class="bg-slate-900 text-white p-4 rounded-2xl flex justify-between items-center">
                 <div>
-                    <div class="text-xs text-slate-400">เงินสดสุทธิ (ขาย - ซื้อ)</div>
-                    <div class="text-[11px] text-slate-400 mt-0.5">รวมทั้งหมด ${this.fmtNum(matchedItems.length)} รายการ</div>
+                    <div class="text-xs text-slate-400">เงินสดสุทธิ (ขาย - ซื้อ - ค่าใช้จ่าย)</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">รวม ${this.fmtNum(matchedItems.length)} รายการซื้อขาย • ${this.fmtNum(matchedExpenses.length)} ค่าใช้จ่าย</div>
                 </div>
                 <div class="text-2xl font-extrabold ${netCash >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
                     ${netCash >= 0 ? '+' : ''}${this.fmtNum(netCash)} ฿
@@ -615,6 +872,13 @@ const app = {
                     <span class="text-slate-400 font-normal">${sellSummary.length} สินค้า</span>
                 </div>
                 <div>${renderGroupList(sellSummary, 'text-emerald-600', 'ไม่มีรายการขายในช่วงเวลานี้')}</div>
+            </div>
+            <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
+                <div class="text-xs font-bold text-amber-600 mb-2 flex items-center justify-between">
+                    <span><i class="fa-solid fa-receipt mr-1.5"></i>รายการค่าใช้จ่ายร้าน</span>
+                    <span class="text-slate-400 font-normal">${matchedExpenses.length} รายการ</span>
+                </div>
+                <div>${renderExpList(matchedExpenses)}</div>
             </div>
         `;
     },
@@ -685,7 +949,9 @@ const app = {
     },
 
     populateYearFilters: function() {
-        const years = [...new Set(this.data.filter(t => t && t.date).map(t => new Date(t.date).getFullYear()))].filter(y => !isNaN(y)).sort((a, b) => b - a);
+        const txYears = this.data.filter(t => t && t.date).map(t => new Date(t.date).getFullYear());
+        const expYears = this.expenses.filter(e => e && e.date).map(e => new Date(e.date).getFullYear());
+        const years = [...new Set([...txYears, ...expYears])].filter(y => !isNaN(y)).sort((a, b) => b - a);
         const currentYear = new Date().getFullYear();
 
         if (!years.includes(currentYear)) {
@@ -696,10 +962,12 @@ const app = {
         const dashY = document.getElementById('dash-year');
         const filterY = document.getElementById('filter-year');
         const priceY = document.getElementById('price-year');
+        const expY = document.getElementById('exp-year');
 
         const prevDashY = dashY ? dashY.value : null;
         const prevFilterY = filterY ? filterY.value : null;
         const prevPriceY = priceY ? priceY.value : null;
+        const prevExpY = expY ? expY.value : null;
 
         if (filterY) {
             filterY.innerHTML = html;
@@ -712,6 +980,10 @@ const app = {
         if (priceY) {
             priceY.innerHTML = html;
             priceY.value = prevPriceY || currentYear;
+        }
+        if (expY) {
+            expY.innerHTML = html;
+            expY.value = prevExpY || currentYear;
         }
     },
 
@@ -1098,6 +1370,8 @@ const app = {
             this.renderDashboard();
         } else if (viewId === 'price-chart') {
             this.renderPriceChart();
+        } else if (viewId === 'expenses') {
+            this.renderExpenses();
         }
     },
 
@@ -1122,9 +1396,9 @@ const app = {
         const dEnd = dEndEl && dEndEl.value ? dEndEl.value : null;
         const hasExactDateFilter = Boolean(dSingle || dStart || dEnd);
 
-        const filtered = this.data.filter(t => {
-            if (!t || !t.date) return false;
-            const d = new Date(t.date);
+        const matchDashDate = (ts) => {
+            if (!ts) return false;
+            const d = new Date(ts);
             if (isNaN(d.getTime())) return false;
 
             const yearStr = d.getFullYear();
@@ -1145,14 +1419,20 @@ const app = {
             const matchW = w === 'all' || this.getWeekOfMonth(d) == w;
 
             return matchY && matchM && matchD && matchW;
-        });
+        };
+
+        const filtered = this.data.filter(t => t && matchDashDate(t.date));
+        const filteredExpenses = this.expenses.filter(e => e && matchDashDate(e.date));
 
         const totalSales = filtered.filter(t => t.type === 'ขาย').reduce((s, t) => s + Math.round(t.total || 0), 0);
         const totalCost = filtered.filter(t => t.type === 'ซื้อ').reduce((s, t) => s + Math.round(t.total || 0), 0);
-        const profit = totalSales - totalCost;
+        const totalExpenses = filteredExpenses.reduce((s, e) => s + Math.round(e.amount || 0), 0);
+        const profit = totalSales - totalCost - totalExpenses;
 
         document.getElementById('kpi-sales').textContent = Math.round(totalSales).toLocaleString() + ' ฿';
         document.getElementById('kpi-cost').textContent = Math.round(totalCost).toLocaleString() + ' ฿';
+        const kpiExpEl = document.getElementById('kpi-expenses');
+        if (kpiExpEl) kpiExpEl.textContent = Math.round(totalExpenses).toLocaleString() + ' ฿';
         document.getElementById('kpi-profit').textContent = Math.round(profit).toLocaleString() + ' ฿';
 
         let profitPercent = 0;
@@ -1280,7 +1560,7 @@ const app = {
                     labels: labels,
                     datasets: [
                         { label: 'รายได้', data: sortedKeys.map(k => groupedData[k].sales), backgroundColor: '#4f46e5', borderRadius: 4 },
-                        { label: 'รายจ่าย', data: sortedKeys.map(k => groupedData[k].cost), backgroundColor: '#f43f5e', borderRadius: 4 }
+                        { label: 'รายจ่ายซื้อ', data: sortedKeys.map(k => groupedData[k].cost), backgroundColor: '#f43f5e', borderRadius: 4 }
                     ]
                 },
                 options: {

@@ -97,7 +97,7 @@
     </div>
 
     <div class="flex h-screen overflow-hidden">
-        <aside class="w-64 bg-[#0f172a] text-slate-300 flex-shrink-0 hidden md:flex flex-col shadow-2xl z-20">
+        <aside class="w-64 bg-[#0f172a] text-slate-300 flex-shrink-0 hidden lg:flex flex-col shadow-2xl z-20">
             <div class="h-16 flex items-center px-6 bg-[#020617] shadow-md border-b border-slate-800">
                 <i class="fa-solid fa-cube text-indigo-500 text-xl mr-3"></i>
                 <span class="text-lg font-bold tracking-wide text-white">Stock Pro</span>
@@ -116,10 +116,13 @@
                 <a href="#" onclick="app.switchView('price-chart')" class="nav-item flex items-center px-4 py-2.5 rounded-lg transition-all hover:bg-white/10 hover:text-white" id="nav-price-chart">
                     <i class="fa-solid fa-chart-line w-6"></i> <span class="ml-2">กราฟราคาซื้อ-ขาย</span>
                 </a>
+                <a href="#" onclick="app.switchView('expenses')" class="nav-item flex items-center px-4 py-2.5 rounded-lg transition-all hover:bg-white/10 hover:text-white" id="nav-expenses">
+                    <i class="fa-solid fa-receipt w-6 text-amber-400"></i> <span class="ml-2">ค่าใช้จ่ายร้าน</span>
+                </a>
 
                 <p class="px-3 text-xs font-semibold text-slate-500 uppercase tracking-wider mt-6 mb-2">เครื่องมือร้าน</p>
                 <button type="button" onclick="app.openDailyCloseModal()" class="w-full flex items-center px-4 py-2.5 rounded-lg transition-all hover:bg-white/10 hover:text-white text-slate-300 text-left">
-                    <i class="fa-solid fa-cash-register w-6 text-emerald-400"></i> <span class="ml-2">สรุปยอดปิดร้านวันนี้</span>
+                    <i class="fa-solid fa-cash-register w-6 text-emerald-400"></i> <span class="ml-2">สรุปยอดปิดร้าน</span>
                 </button>
                 <button type="button" onclick="app.backupAllCSV()" class="w-full flex items-center px-4 py-2.5 rounded-lg transition-all hover:bg-white/10 hover:text-white text-slate-300 text-left">
                     <i class="fa-solid fa-database w-6 text-sky-400"></i> <span class="ml-2">สำรองข้อมูลทั้งหมด</span>
@@ -145,7 +148,7 @@
         </aside>
 
         <div class="flex-1 flex flex-col h-screen overflow-hidden relative">
-            <header class="md:hidden h-14 bg-white shadow-sm flex items-center justify-between px-4 z-30 border-b shrink-0">
+            <header class="lg:hidden h-14 bg-white shadow-sm flex items-center justify-between px-4 z-30 border-b shrink-0">
                 <div class="flex items-center gap-2">
                     <span class="font-bold text-slate-800 flex items-center gap-2">
                         <i class="fa-solid fa-cube text-indigo-600"></i> Stock Pro
@@ -165,7 +168,7 @@
                 </div>
             </header>
 
-            <div id="mobile-menu" class="fixed inset-0 bg-slate-900/50 z-[115] hidden md:hidden" onclick="app.toggleMobileMenu()">
+            <div id="mobile-menu" class="fixed inset-0 bg-slate-900/50 z-[115] hidden lg:hidden" onclick="app.toggleMobileMenu()">
                 <div class="bg-[#0f172a] w-64 h-full p-6 flex flex-col gap-4" onclick="event.stopPropagation()">
                     <h3 class="text-white font-bold text-xl border-b border-slate-700 pb-3">เมนู</h3>
                     <a href="#" onclick="app.switchView('dashboard'); app.toggleMobileMenu();" class="text-slate-300 text-base py-2 flex items-center gap-3">
@@ -180,9 +183,12 @@
                     <a href="#" onclick="app.switchView('price-chart'); app.toggleMobileMenu();" class="text-slate-300 text-base py-2 flex items-center gap-3">
                         <i class="fa-solid fa-chart-line w-6"></i> กราฟราคาซื้อ-ขาย
                     </a>
+                    <a href="#" onclick="app.switchView('expenses'); app.toggleMobileMenu();" class="text-amber-400 text-base py-2 flex items-center gap-3">
+                        <i class="fa-solid fa-receipt w-6"></i> ค่าใช้จ่ายร้าน
+                    </a>
                     <div class="border-t border-slate-700/80 pt-3 space-y-2">
                         <button onclick="app.toggleMobileMenu(); app.openDailyCloseModal();" class="w-full text-emerald-400 text-base py-2 flex items-center gap-3 text-left">
-                            <i class="fa-solid fa-cash-register w-6"></i> สรุปยอดปิดร้านวันนี้
+                            <i class="fa-solid fa-cash-register w-6"></i> สรุปยอดปิดร้าน
                         </button>
                         <button onclick="app.toggleMobileMenu(); app.backupAllCSV();" class="w-full text-sky-400 text-base py-2 flex items-center gap-3 text-left">
                             <i class="fa-solid fa-database w-6"></i> สำรองข้อมูลทั้งหมด
@@ -194,7 +200,7 @@
                 </div>
             </div>
 
-            <main class="flex-1 overflow-x-hidden overflow-y-auto bg-[#f1f5f9] p-4 md:p-8 relative">
+            <main class="flex-1 overflow-x-hidden overflow-y-auto bg-[#f1f5f9] p-4 lg:p-8 relative">
                 <div id="view-dashboard" class="view-section space-y-6 opacity-0 transition-opacity duration-300">
                     <div class="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 mb-6">
                         <div>
@@ -253,32 +259,40 @@
                             </div>
                         </div>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:gap-4">
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
                         <div class="bg-indigo-600 p-4 lg:p-5 rounded-2xl shadow-lg hover-card text-white relative overflow-hidden">
                             <div class="absolute right-0 top-0 opacity-10 transform translate-x-2 -translate-y-2">
-                                <i class="fa-solid fa-chart-line text-8xl lg:text-9xl"></i>
+                                <i class="fa-solid fa-chart-line text-8xl"></i>
                             </div>
                             <p class="text-indigo-100 text-xs font-medium mb-1">ยอดขายรวม</p>
-                            <h3 class="text-xl lg:text-2xl xl:text-3xl font-bold whitespace-nowrap" id="kpi-sales">0 ฿</h3>
+                            <h3 class="text-xl lg:text-2xl font-bold whitespace-nowrap" id="kpi-sales">0 ฿</h3>
                         </div>
                         <div class="bg-rose-500 p-4 lg:p-5 rounded-2xl shadow-lg hover-card text-white relative overflow-hidden">
                             <div class="absolute right-0 top-0 opacity-10 transform translate-x-2 -translate-y-2">
-                                <i class="fa-solid fa-cart-shopping text-8xl lg:text-9xl"></i>
+                                <i class="fa-solid fa-cart-shopping text-8xl"></i>
                             </div>
-                            <p class="text-rose-100 text-xs font-medium mb-1">ต้นทุนรวม</p>
-                            <h3 class="text-xl lg:text-2xl xl:text-3xl font-bold whitespace-nowrap" id="kpi-cost">0 ฿</h3>
+                            <p class="text-rose-100 text-xs font-medium mb-1">ต้นทุนรับซื้อ</p>
+                            <h3 class="text-xl lg:text-2xl font-bold whitespace-nowrap" id="kpi-cost">0 ฿</h3>
+                        </div>
+                        <div onclick="app.switchView('expenses')" class="cursor-pointer bg-amber-500 p-4 lg:p-5 rounded-2xl shadow-lg hover-card text-white relative overflow-hidden">
+                            <div class="absolute right-0 top-0 opacity-10 transform translate-x-2 -translate-y-2">
+                                <i class="fa-solid fa-receipt text-8xl"></i>
+                            </div>
+                            <p class="text-amber-100 text-xs font-medium mb-1">ค่าใช้จ่ายร้าน</p>
+                            <h3 class="text-xl lg:text-2xl font-bold whitespace-nowrap" id="kpi-expenses">0 ฿</h3>
                         </div>
                         <div class="bg-white p-4 lg:p-5 rounded-2xl shadow-lg hover-card border border-slate-100 relative overflow-hidden">
                             <div class="flex justify-between items-start gap-2">
                                 <div class="min-w-0">
-                                    <p class="text-slate-500 text-xs font-medium mb-1">กำไรสุทธิ</p>
-                                    <h3 class="text-xl lg:text-2xl xl:text-3xl font-bold text-slate-800 whitespace-nowrap" id="kpi-profit">0 ฿</h3>
+                                    <p class="text-slate-500 text-xs font-medium mb-1">กำไรสุทธิจริง</p>
+                                    <h3 class="text-xl lg:text-2xl font-bold text-slate-800 whitespace-nowrap" id="kpi-profit">0 ฿</h3>
                                 </div>
-                                <div class="p-2.5 lg:p-3 bg-emerald-100 text-emerald-600 rounded-xl shrink-0">
-                                    <i class="fa-solid fa-wallet text-lg lg:text-xl"></i>
+                                <div class="p-2.5 bg-emerald-100 text-emerald-600 rounded-xl shrink-0">
+                                    <i class="fa-solid fa-wallet text-lg"></i>
                                 </div>
                             </div>
-                            <div class="mt-4 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                            <div class="mt-3 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
                                 <div id="profit-bar" class="h-full bg-emerald-500 rounded-full" style="width: 0%"></div>
                             </div>
                         </div>
@@ -571,6 +585,67 @@
                         </div>
                     </div>
                 </div>
+
+                <div id="view-expenses" class="view-section hidden space-y-4 md:space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                        <div>
+                            <h2 class="text-xl md:text-2xl font-bold text-slate-800">ค่าใช้จ่ายร้าน</h2>
+                            <p class="text-slate-500 text-xs md:text-sm">บันทึกค่าน้ำมัน ค่าแรง ค่าไฟ และรายจ่ายดำเนินการ (หักออกจากกำไรสุทธิอัตโนมัติ)</p>
+                        </div>
+                        <button onclick="app.openExpenseModal()" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-sm font-bold shadow-md flex items-center gap-2 transition">
+                            <i class="fa-solid fa-plus"></i> บันทึกค่าใช้จ่าย
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 md:col-span-2 flex flex-wrap items-center gap-2">
+                            <div class="relative flex-1 min-w-[160px]">
+                                <input type="text" id="exp-search" oninput="app.renderExpenses()" placeholder="ค้นหาหมวดหมู่หรือรายละเอียด..." class="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:ring-2 focus:ring-amber-500 outline-none text-xs md:text-sm">
+                                <i class="fa-solid fa-search absolute left-3 top-3 text-slate-400 text-xs"></i>
+                            </div>
+                            <select id="exp-year" onchange="app.renderExpenses()" class="p-2 border border-slate-200 rounded-lg text-xs md:text-sm bg-slate-50 outline-none"></select>
+                            <select id="exp-month" onchange="app.renderExpenses()" class="p-2 border border-slate-200 rounded-lg text-xs md:text-sm bg-slate-50 outline-none">
+                                <option value="all">ทุกเดือน</option>
+                                <option value="0">มกราคม</option>
+                                <option value="1">กุมภาพันธ์</option>
+                                <option value="2">มีนาคม</option>
+                                <option value="3">เมษายน</option>
+                                <option value="4">พฤษภาคม</option>
+                                <option value="5">มิถุนายน</option>
+                                <option value="6">กรกฎาคม</option>
+                                <option value="7">สิงหาคม</option>
+                                <option value="8">กันยายน</option>
+                                <option value="9">ตุลาคม</option>
+                                <option value="10">พฤศจิกายน</option>
+                                <option value="11">ธันวาคม</option>
+                            </select>
+                        </div>
+                        <div class="bg-amber-500 text-white p-4 rounded-2xl shadow-sm flex items-center justify-between">
+                            <div>
+                                <div class="text-xs text-amber-100 font-medium">รวมค่าใช้จ่ายที่กรอง</div>
+                                <div class="text-2xl font-extrabold" id="exp-total-display">0 ฿</div>
+                            </div>
+                            <div class="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center">
+                                <i class="fa-solid fa-receipt text-xl"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                        <table class="w-full text-left border-collapse block md:table">
+                            <thead class="hidden md:table-header-group bg-slate-50 text-slate-600 uppercase text-xs tracking-wider">
+                                <tr>
+                                    <th class="p-4 font-bold">วันที่</th>
+                                    <th class="p-4 font-bold">หมวดหมู่</th>
+                                    <th class="p-4 font-bold">รายละเอียด</th>
+                                    <th class="p-4 font-bold text-right">จำนวนเงิน</th>
+                                    <th class="p-4 font-bold text-center">จัดการ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="table-expenses" class="block md:table-row-group bg-slate-50 md:bg-transparent p-2 md:p-0"></tbody>
+                        </table>
+                    </div>
+                </div>
             </main>
         </div>
     </div>
@@ -724,6 +799,43 @@
         </div>
     </div>
 
+    <div id="modal-expense" class="fixed inset-0 bg-slate-900/80 hidden z-[130] flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 md:p-6">
+            <h3 class="font-bold text-lg mb-4 text-slate-800 border-b pb-2" id="modal-expense-title">บันทึกค่าใช้จ่ายร้าน</h3>
+            <input type="hidden" id="exp-id">
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs font-bold text-slate-500">วันที่</label>
+                    <input type="date" id="exp-date" class="border border-slate-300 p-2 rounded-xl w-full mt-1 text-sm outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-slate-500">หมวดหมู่</label>
+                    <select id="exp-category" class="border border-slate-300 p-2 rounded-xl w-full mt-1 text-sm outline-none focus:ring-2 focus:ring-amber-500">
+                        <option value="ค่าน้ำมัน">ค่าน้ำมัน</option>
+                        <option value="ค่าแรง">ค่าแรง</option>
+                        <option value="ค่าน้ำ / ค่าไฟ">ค่าน้ำ / ค่าไฟ</option>
+                        <option value="ค่าซ่อมบำรุง">ค่าซ่อมบำรุง</option>
+                        <option value="ค่าอาหาร / น้ำดื่ม">ค่าอาหาร / น้ำดื่ม</option>
+                        <option value="ค่าเช่า / จิปาถะ">ค่าเช่า / จิปาถะ</option>
+                        <option value="อื่นๆ">อื่นๆ</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-slate-500">รายละเอียด (ไม่บังคับ)</label>
+                    <input type="text" id="exp-desc" placeholder="เช่น เติมน้ำมันรถกระบะ, ค่าแรงรายวัน" class="border border-slate-300 p-2 rounded-xl w-full mt-1 text-sm outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-slate-500">จำนวนเงิน (บาท)</label>
+                    <input type="number" inputmode="decimal" id="exp-amount" step="0.01" placeholder="0" class="border-2 border-amber-300 bg-amber-50/40 p-2 rounded-xl w-full mt-1 text-base font-bold text-amber-700 outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+                <div class="flex justify-end gap-2 mt-4 pt-4 border-t">
+                    <button onclick="document.getElementById('modal-expense').classList.add('hidden')" class="px-4 py-2 text-sm bg-slate-100 rounded-xl text-slate-600 font-bold hover:bg-slate-200">ยกเลิก</button>
+                    <button onclick="app.saveExpense()" class="px-5 py-2 text-sm bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold shadow">บันทึก</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="modal-daily-close" class="fixed inset-0 bg-slate-900/80 hidden z-[130] flex items-center justify-center p-4 backdrop-blur-sm">
         <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col p-5 md:p-6">
             <div class="flex justify-between items-center border-b pb-3 mb-3 shrink-0">
@@ -753,6 +865,6 @@
     <div id="global-dropdown"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="app.js?v=9"></script>
+    <script src="app.js?v=10"></script>
 </body>
 </html>
