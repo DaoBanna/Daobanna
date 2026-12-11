@@ -68,6 +68,7 @@ const app = {
     lastReceiptData: null,
     isInitialLoad: true,
     isSaving: false,
+    isFetching: false,
     quickCategory: 'all',
     priceChartMode: 'year',
     priceFilterInitialized: false,
@@ -136,6 +137,13 @@ const app = {
                 } 
             }); 
         }
+
+        // อัปเดตข้อมูลล่าสุดอัตโนมัติเมื่อสลับกลับมาเปิดหน้าเว็บ
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                this.fetchData(false);
+            }
+        });
     },
 
     saveCache: function() {
@@ -255,21 +263,17 @@ const app = {
     },
 
     fetchData: async function(forceRefresh = false) {
+        if (this.isFetching) return;
+        this.isFetching = true;
+
         try {
             if (!forceRefresh) {
-                const [cachedData, cachedTime] = await Promise.all([
-                    cacheDB.get(CACHE_KEY),
-                    cacheDB.get(CACHE_TIME_KEY)
-                ]);
-                
-                if (cachedData && cachedTime && (Date.now() - cachedTime < CACHE_EXPIRY_MS)) {
+                const cachedData = await cacheDB.get(CACHE_KEY);
+                if (cachedData && cachedData.length > 0 && this.data.length === 0) {
                     this.data = cachedData;
                     this.processData();
-                    return; 
                 }
-            }
-
-            if (forceRefresh) {
+            } else {
                 Swal.fire({ title: 'กำลังอัปเดตข้อมูลล่าสุด...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
             }
 
@@ -310,16 +314,25 @@ const app = {
             }).filter(t => t.id && !isNaN(t.date));
 
             this.saveCache();
-
             this.processData();
             if (forceRefresh) Swal.close();
 
         } catch (e) {
-            Swal.fire('เกิดข้อผิดพลาดในการโหลดข้อมูล', e.message, 'error');
+            if (forceRefresh) Swal.fire('เกิดข้อผิดพลาดในการโหลดข้อมูล', e.message, 'error');
+        } finally {
+            this.isFetching = false;
         }
     },
 
     processData: function() {
+        // บังคับเรียงวันที่และเวลาล่าสุดไว้บนสุดเสมอ
+        this.data.sort((a, b) => {
+            const timeA = a && a.date ? Number(a.date) : 0;
+            const timeB = b && b.date ? Number(b.date) : 0;
+            if (timeA !== timeB) return timeB - timeA;
+            return Number(b.id || 0) - Number(a.id || 0);
+        });
+
         const pCounts = {}; 
         const cCounts = {};
 
