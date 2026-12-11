@@ -114,7 +114,7 @@ const app = {
 
         const btn = document.getElementById('btn-login');
         btn.disabled = true;
-        btn.textContent = 'กำลังตรวจสอบ...';
+        btn.innerHTML = '<span>กำลังตรวจสอบ...</span>';
 
         try {
             const { error } = await db.auth.signInWithPassword({ email, password: passVal });
@@ -131,7 +131,7 @@ const app = {
             Swal.fire('เข้าสู่ระบบไม่สำเร็จ', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'error');
         } finally {
             btn.disabled = false;
-            btn.textContent = 'เข้าสู่ระบบ';
+            btn.innerHTML = '<span>เข้าสู่ระบบ</span><i class="fa-solid fa-arrow-right text-xs"></i>';
         }
     },
 
@@ -263,7 +263,8 @@ const app = {
                         date: new Date(payload.new.date).getTime(),
                         price: price,
                         quantity: quantity,
-                        total: Math.round(Number(payload.new.total) || (price * quantity))
+                        total: Math.round(Number(payload.new.total) || (price * quantity)),
+                        note: payload.new.note || ''
                     };
                     if (!this.data.some(t => Number(t.id) === newRow.id)) {
                         this.data.unshift(newRow);
@@ -277,7 +278,8 @@ const app = {
                         date: new Date(payload.new.date).getTime(),
                         price: price,
                         quantity: quantity,
-                        total: Math.round(Number(payload.new.total) || (price * quantity))
+                        total: Math.round(Number(payload.new.total) || (price * quantity)),
+                        note: payload.new.note || ''
                     };
                     const idx = this.data.findIndex(t => Number(t.id) === updatedRow.id);
                     if (idx !== -1) this.data[idx] = updatedRow;
@@ -368,7 +370,8 @@ const app = {
                     price: price,
                     quantity: quantity,
                     unit: r.unit,
-                    total: Math.round(Number(r.total) || (price * quantity))
+                    total: Math.round(Number(r.total) || (price * quantity)),
+                    note: r.note || ''
                 };
             }).filter(t => t.id && !isNaN(t.date));
 
@@ -420,6 +423,264 @@ const app = {
         this.renderStock();
         if (!document.getElementById('view-price-chart').classList.contains('hidden')) {
             this.renderPriceChart();
+        }
+    },
+
+    downloadCSV: function(rows, filename) {
+        if (!rows || rows.length === 0) {
+            return Swal.fire('ไม่มีข้อมูล', 'ไม่พบรายการสำหรับส่งออก', 'info');
+        }
+        const headers = ['ID', 'วันที่', 'เวลา', 'ประเภท', 'หมวดหมู่', 'สินค้า', 'ราคา', 'จำนวน', 'หน่วย', 'ยอดรวม', 'ลูกค้า/หมายเหตุ'];
+        const escapeCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+        const csvLines = [headers.map(escapeCsv).join(',')];
+        rows.forEach(t => {
+            const d = t.date ? new Date(t.date) : null;
+            const dateStr = d && !isNaN(d.getTime()) ? d.toLocaleDateString('th-TH') : '';
+            const timeStr = d && !isNaN(d.getTime()) ? d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : '';
+            csvLines.push([
+                t.id,
+                dateStr,
+                timeStr,
+                t.type,
+                t.category,
+                t.product,
+                t.price,
+                t.quantity,
+                t.unit,
+                Math.round(t.total || 0),
+                t.note || ''
+            ].map(escapeCsv).join(','));
+        });
+
+        const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    },
+
+    exportFilteredCSV: function() {
+        const today = new Date().toISOString().slice(0, 10);
+        this.downloadCSV(this.filteredData, `stock_pro_export_${today}.csv`);
+    },
+
+    backupAllCSV: function() {
+        const today = new Date().toISOString().slice(0, 10);
+        this.downloadCSV(this.data, `stock_pro_backup_${today}.csv`);
+    },
+
+    dailyCloseMode: 'day',
+
+    openDailyCloseModal: function() {
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+
+        const dateEl = document.getElementById('dc-date-input');
+        const monthEl = document.getElementById('dc-month-input');
+        if (dateEl) dateEl.value = `${yyyy}-${mm}-${dd}`;
+        if (monthEl) monthEl.value = `${yyyy}-${mm}`;
+
+        this.setDailyCloseMode('day');
+        document.getElementById('modal-daily-close').classList.remove('hidden');
+    },
+
+    setDailyCloseMode: function(mode) {
+        this.dailyCloseMode = mode;
+        const btnDay = document.getElementById('dc-mode-day');
+        const btnMonth = document.getElementById('dc-mode-month');
+        const dateEl = document.getElementById('dc-date-input');
+        const monthEl = document.getElementById('dc-month-input');
+
+        if (mode === 'day') {
+            btnDay.className = 'px-3 py-1.5 rounded-lg font-bold transition bg-indigo-600 text-white shadow-sm';
+            btnMonth.className = 'px-3 py-1.5 rounded-lg font-bold transition text-slate-500 hover:bg-white';
+            if (dateEl) dateEl.classList.remove('hidden');
+            if (monthEl) monthEl.classList.add('hidden');
+        } else {
+            btnMonth.className = 'px-3 py-1.5 rounded-lg font-bold transition bg-indigo-600 text-white shadow-sm';
+            btnDay.className = 'px-3 py-1.5 rounded-lg font-bold transition text-slate-500 hover:bg-white';
+            if (monthEl) monthEl.classList.remove('hidden');
+            if (dateEl) dateEl.classList.add('hidden');
+        }
+        this.renderDailyClose();
+    },
+
+    renderDailyClose: function() {
+        const mode = this.dailyCloseMode || 'day';
+        const dateVal = document.getElementById('dc-date-input')?.value || '';
+        const monthVal = document.getElementById('dc-month-input')?.value || '';
+
+        const matchedItems = this.data.filter(t => {
+            if (!t || !t.date) return false;
+            const d = new Date(t.date);
+            if (isNaN(d.getTime())) return false;
+            const yyyy = d.getFullYear();
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            if (mode === 'day') return `${yyyy}-${mm}-${dd}` === dateVal;
+            return `${yyyy}-${mm}` === monthVal;
+        });
+
+        let periodLabel = '-';
+        if (mode === 'day' && dateVal) {
+            const [y, m, d] = dateVal.split('-').map(Number);
+            periodLabel = `ประจำวันที่ ${new Date(y, m - 1, d).toLocaleDateString('th-TH', { dateStyle: 'long' })}`;
+        } else if (mode === 'month' && monthVal) {
+            const [y, m] = monthVal.split('-').map(Number);
+            periodLabel = `ประจำเดือน ${new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })}`;
+        }
+
+        const buyItems = matchedItems.filter(t => t.type === 'ซื้อ');
+        const sellItems = matchedItems.filter(t => t.type === 'ขาย');
+        const totalBuy = buyItems.reduce((s, t) => s + Math.round(t.total || 0), 0);
+        const totalSell = sellItems.reduce((s, t) => s + Math.round(t.total || 0), 0);
+        const netCash = totalSell - totalBuy;
+
+        const buyBills = new Set(buyItems.map(t => t.date)).size;
+        const sellBills = new Set(sellItems.map(t => t.date)).size;
+
+        const groupByProduct = (items) => {
+            const map = {};
+            items.forEach(t => {
+                const key = `${t.product || '-'}|${t.unit || ''}`;
+                if (!map[key]) {
+                    map[key] = { product: t.product || '-', unit: t.unit || '', qty: 0, total: 0, count: 0 };
+                }
+                map[key].qty += Number(t.quantity || 0);
+                map[key].total += Math.round(t.total || 0);
+                map[key].count += 1;
+            });
+            return Object.values(map).sort((a, b) => b.total - a.total);
+        };
+
+        const renderGroupList = (list, colorClass, emptyText) => {
+            if (list.length === 0) {
+                return `<div class="text-center text-xs text-slate-400 py-3">${emptyText}</div>`;
+            }
+            return list.map(item => `
+                <div class="flex items-center justify-between py-2 border-b border-slate-100 last:border-0 text-xs">
+                    <div class="min-w-0 pr-2">
+                        <div class="font-bold text-slate-700 truncate">${item.product}</div>
+                        <div class="text-[11px] text-slate-400">${this.fmtNum(Math.round(item.qty * 100) / 100)} ${item.unit} (${item.count} รายการ)</div>
+                    </div>
+                    <div class="font-bold ${colorClass} shrink-0">${this.fmtNum(item.total)} ฿</div>
+                </div>
+            `).join('');
+        };
+
+        const buySummary = groupByProduct(buyItems);
+        const sellSummary = groupByProduct(sellItems);
+        const periodWord = mode === 'day' ? 'วันนี้' : 'เดือนนี้';
+
+        document.getElementById('daily-close-date').textContent = periodLabel;
+        document.getElementById('daily-close-body').innerHTML = `
+            <div class="grid grid-cols-2 gap-3">
+                <div class="bg-rose-50 border border-rose-100 p-3.5 rounded-2xl">
+                    <div class="text-xs text-rose-500 font-bold mb-1">จ่ายซื้อออก (${periodWord})</div>
+                    <div class="text-xl font-extrabold text-rose-600">${this.fmtNum(totalBuy)} ฿</div>
+                    <div class="text-[11px] text-rose-400 mt-1">${this.fmtNum(buyBills)} บิล (${this.fmtNum(buyItems.length)} รายการ)</div>
+                </div>
+                <div class="bg-emerald-50 border border-emerald-100 p-3.5 rounded-2xl">
+                    <div class="text-xs text-emerald-600 font-bold mb-1">รับขายเข้า (${periodWord})</div>
+                    <div class="text-xl font-extrabold text-emerald-600">${this.fmtNum(totalSell)} ฿</div>
+                    <div class="text-[11px] text-emerald-500 mt-1">${this.fmtNum(sellBills)} บิล (${this.fmtNum(sellItems.length)} รายการ)</div>
+                </div>
+            </div>
+            <div class="bg-slate-900 text-white p-4 rounded-2xl flex justify-between items-center">
+                <div>
+                    <div class="text-xs text-slate-400">เงินสดสุทธิ (ขาย - ซื้อ)</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">รวมทั้งหมด ${this.fmtNum(matchedItems.length)} รายการ</div>
+                </div>
+                <div class="text-2xl font-extrabold ${netCash >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+                    ${netCash >= 0 ? '+' : ''}${this.fmtNum(netCash)} ฿
+                </div>
+            </div>
+            <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
+                <div class="text-xs font-bold text-rose-600 mb-2 flex items-center justify-between">
+                    <span><i class="fa-solid fa-cart-shopping mr-1.5"></i>สรุปรายการซื้อ</span>
+                    <span class="text-slate-400 font-normal">${buySummary.length} สินค้า</span>
+                </div>
+                <div>${renderGroupList(buySummary, 'text-rose-600', 'ไม่มีรายการซื้อในช่วงเวลานี้')}</div>
+            </div>
+            <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
+                <div class="text-xs font-bold text-emerald-600 mb-2 flex items-center justify-between">
+                    <span><i class="fa-solid fa-sack-dollar mr-1.5"></i>สรุปรายการขาย</span>
+                    <span class="text-slate-400 font-normal">${sellSummary.length} สินค้า</span>
+                </div>
+                <div>${renderGroupList(sellSummary, 'text-emerald-600', 'ไม่มีรายการขายในช่วงเวลานี้')}</div>
+            </div>
+        `;
+    },
+
+    openAdjustStockModal: async function(category, product, currentQty, unit) {
+        const { value: actualQtyStr } = await Swal.fire({
+            title: `ปรับยอดสต็อก: ${product}`,
+            html: `<p class="text-sm text-slate-500 mb-2">ยอดในระบบตอนนี้: <b>${this.fmtNum(currentQty)} ${unit}</b></p><p class="text-xs text-slate-400">กรอกจำนวนของจริงที่เหลือหน้าลาน (ระบบจะลงบิลปรับยอดราคา 0 ฿ ให้อัตโนมัติ)</p>`,
+            input: 'number',
+            inputAttributes: { step: '0.01' },
+            inputValue: currentQty,
+            showCancelButton: true,
+            confirmButtonText: 'บันทึกปรับยอด',
+            cancelButtonText: 'ยกเลิก',
+            confirmButtonColor: '#4f46e5'
+        });
+
+        if (actualQtyStr === undefined || actualQtyStr === '') return;
+        const actualQty = parseFloat(actualQtyStr);
+        if (isNaN(actualQty)) return;
+
+        const diff = Math.round((actualQty - currentQty) * 100) / 100;
+        if (diff === 0) return Swal.fire('ยอดตรงกันแล้ว', 'ไม่มีส่วนต่างที่ต้องปรับ', 'info');
+
+        const type = diff > 0 ? 'ซื้อ' : 'ขาย';
+        const qty = Math.abs(diff);
+        const isoDate = new Date().toISOString();
+
+        Swal.fire({ title: 'กำลังปรับยอดสต็อก...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+        try {
+            const payload = {
+                date: isoDate,
+                category: category,
+                type: type,
+                product: product,
+                price: 0,
+                quantity: qty,
+                unit: unit,
+                total: 0,
+                note: `ปรับยอดสต็อก (${currentQty} -> ${actualQty})`
+            };
+            const { data: inserted, error } = await db.from('transactions').insert([payload]).select();
+            if (error) throw error;
+
+            if (inserted && inserted.length > 0) {
+                const r = inserted[0];
+                const newRow = {
+                    ...r,
+                    id: Number(r.id),
+                    date: new Date(r.date).getTime(),
+                    price: 0,
+                    quantity: Number(r.quantity),
+                    total: 0,
+                    note: r.note || ''
+                };
+                if (!this.data.some(t => Number(t.id) === newRow.id)) {
+                    this.data.unshift(newRow);
+                }
+                this.saveCache();
+                this.processData();
+            }
+
+            Swal.fire({ title: 'ปรับยอดสำเร็จ!', text: `ปรับเป็น ${this.fmtNum(actualQty)} ${unit} เรียบร้อย`, icon: 'success', timer: 1200, showConfirmButton: false });
+        } catch (err) {
+            Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
         }
     },
 
@@ -933,6 +1194,7 @@ const app = {
                 }
 
                 const displayTotal = Math.round(t.total || 0);
+                const noteBadge = t.note ? `<div class="text-[10px] text-indigo-500 font-medium truncate"><i class="fa-solid fa-tag mr-1"></i>${t.note}</div>` : '';
 
                 return `
                 <tr class="block md:table-row bg-white border border-slate-200 md:border-b md:border-slate-100 md:border-x-0 md:border-t-0 rounded-lg md:rounded-none mb-3 shadow-sm hover:bg-slate-50 transition">
@@ -941,6 +1203,7 @@ const app = {
                             <div class="flex-1 min-w-0 pr-2">
                                 <div class="font-bold text-sm text-slate-800 truncate">${t.product || '-'}</div>
                                 <div class="text-[10px] text-slate-400 mb-1 truncate">${t.category || '-'}</div>
+                                ${noteBadge}
                                 <div class="flex items-center gap-1 text-[9px] text-slate-500">
                                     <i class="fa-regular fa-clock"></i> ${dateStr} ${timeStr}
                                 </div>
@@ -962,6 +1225,7 @@ const app = {
                     <td class="hidden md:table-cell p-3 md:p-4 font-medium text-slate-700">
                         ${t.product || '-'}
                         <div class="text-[10px] md:text-xs text-slate-400">${t.category || '-'}</div>
+                        ${noteBadge}
                     </td>
                     <td class="hidden md:table-cell p-3 md:p-4">${badge}</td>
                     <td class="hidden md:table-cell p-3 md:p-4 text-right font-bold text-slate-600 text-xs md:text-sm">${displayTotal.toLocaleString()} ฿</td>
@@ -1131,7 +1395,8 @@ const app = {
 
             const prodStr = t.product ? String(t.product).toLowerCase() : '';
             const catStr = t.category ? String(t.category).toLowerCase() : '';
-            const matchSearch = prodStr.includes(search) || catStr.includes(search);
+            const noteStr = t.note ? String(t.note).toLowerCase() : '';
+            const matchSearch = prodStr.includes(search) || catStr.includes(search) || noteStr.includes(search);
             const matchTab = this.currentTab === 'all' || t.type === this.currentTab;
 
             if (!t.date) return matchSearch && matchTab;
@@ -1216,6 +1481,7 @@ const app = {
             }
 
             const displayTotal = Math.round(t.total || 0);
+            const noteHtml = t.note ? `<div class="text-[10px] text-indigo-500 font-medium mt-0.5 truncate"><i class="fa-solid fa-tag mr-1"></i>${t.note}</div>` : '';
 
             const tr = document.createElement('tr');
             tr.className = "block md:table-row bg-white border border-slate-200 md:border-b md:border-slate-100 md:border-x-0 md:border-t-0 rounded-lg md:rounded-none mb-3 md:mb-0 shadow-sm md:shadow-none hover:bg-slate-50 transition";
@@ -1226,7 +1492,8 @@ const app = {
                         <div class="flex-1 min-w-0 pr-2">
                             <div class="font-bold text-sm text-slate-800 truncate">${t.product || '-'}</div>
                             <div class="text-[10px] text-slate-400 mb-1 truncate">${t.category || '-'}</div>
-                            <div class="flex items-center gap-1 text-[9px] text-slate-500">
+                            ${noteHtml}
+                            <div class="flex items-center gap-1 text-[9px] text-slate-500 mt-0.5">
                                 <i class="fa-regular fa-clock"></i> ${dateStr} ${timeStr}
                             </div>
                             <div class="text-[9px] font-bold text-indigo-500 mt-0.5">${refId}</div>
@@ -1257,6 +1524,7 @@ const app = {
                 <td class="hidden md:table-cell p-3 md:p-4 font-medium text-slate-700">
                     ${t.product || '-'}
                     <div class="text-[10px] md:text-xs text-slate-400">${t.category || '-'}</div>
+                    ${noteHtml}
                 </td>
                 <td class="hidden md:table-cell p-3 md:p-4 text-right">${(t.price || 0).toLocaleString()}</td>
                 <td class="hidden md:table-cell p-3 md:p-4 text-right">${(t.quantity || 0).toLocaleString()} ${t.unit || ''}</td>
@@ -1304,6 +1572,9 @@ const app = {
         document.getElementById('multi-items-body').innerHTML = '';
         const emptyState = document.getElementById('multi-empty-state');
         if (emptyState) emptyState.classList.remove('hidden');
+
+        const noteEl = document.getElementById('multi-note');
+        if (noteEl) noteEl.value = '';
 
         this.quickCategory = 'all';
         const searchBox = document.getElementById('quick-pick-search');
@@ -1396,7 +1667,7 @@ const app = {
             return { category: 'อื่นๆ', unit: 'กก.', price: '' };
         }
         const latestAny = history[0];
-        const latestByType = history.find(t => t.type === currentType);
+        const latestByType = history.find(t => t.type === currentType && t.price > 0);
         return {
             category: latestAny.category || 'อื่นๆ',
             unit: latestAny.unit || 'กก.',
@@ -1583,8 +1854,8 @@ const app = {
             if (timeA !== timeB) return timeB - timeA;
             return Number(b.id) - Number(a.id);
         });
-        const buy = history.find(t => t.type === 'ซื้อ');
-        const sell = history.find(t => t.type === 'ขาย');
+        const buy = history.find(t => t.type === 'ซื้อ' && t.price > 0);
+        const sell = history.find(t => t.type === 'ขาย' && t.price > 0);
         const stock = history.reduce((acc, t) => t.type === 'ซื้อ' ? acc + (t.quantity || 0) : acc - (t.quantity || 0), 0);
 
         if (stockEl) { stockEl.textContent = (Math.round(stock * 100) / 100).toLocaleString(); }
@@ -1597,8 +1868,10 @@ const app = {
 
         const dateVal = document.getElementById('multi-date').value;
         const type = document.getElementById('multi-type').value;
+        const noteVal = (document.getElementById('multi-note')?.value || '').trim();
         const itemsToInsert = [];
         const itemsForReceipt = [];
+        const warnings = [];
 
         const now = new Date();
         const [y, m, d] = dateVal.split('-').map(Number);
@@ -1616,6 +1889,11 @@ const app = {
             const unit = unitInput && unitInput.value.trim() ? unitInput.value.trim() : 'ชิ้น';
 
             if (cat && prod && !isNaN(price) && !isNaN(qty)) {
+                const meta = this.getProductMeta(prod, type);
+                if (price > 0 && meta.price > 0 && (price > meta.price * 2.5 || price < meta.price * 0.35)) {
+                    warnings.push(`<b>${prod}</b>: ราคา ${price} ฿ (ล่าสุด ${meta.price} ฿)`);
+                }
+
                 const total = Math.round(price * qty);
                 grandTotal += total;
                 itemsToInsert.push({
@@ -1626,7 +1904,8 @@ const app = {
                     price: price,
                     quantity: qty,
                     unit: unit,
-                    total: total
+                    total: total,
+                    note: noteVal || null
                 });
                 itemsForReceipt.push({
                     category: cat,
@@ -1641,6 +1920,19 @@ const app = {
 
         if (itemsToInsert.length === 0) {
             return Swal.fire('ข้อมูลไม่ครบ', 'กรุณากรอกข้อมูลให้ครบอย่างน้อย 1 รายการ', 'warning');
+        }
+
+        if (warnings.length > 0) {
+            const confirmWarn = await Swal.fire({
+                title: 'ตรวจสอบราคาผิดปกติ',
+                html: `<div class="text-sm text-left space-y-1">${warnings.join('<br>')}</div>`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'ยืนยันราคาถูกต้อง',
+                cancelButtonText: 'กลับไปแก้ไข',
+                confirmButtonColor: '#4f46e5'
+            });
+            if (!confirmWarn.isConfirmed) return;
         }
 
         this.isSaving = true;
@@ -1681,7 +1973,8 @@ const app = {
                         date: new Date(r.date).getTime(),
                         price: Number(r.price),
                         quantity: Number(r.quantity),
-                        total: Math.round(Number(r.total) || (Number(r.price) * Number(r.quantity)))
+                        total: Math.round(Number(r.total) || (Number(r.price) * Number(r.quantity))),
+                        note: r.note || ''
                     };
                     if (!this.data.some(t => Number(t.id) === newRow.id)) {
                         this.data.unshift(newRow);
@@ -1774,6 +2067,7 @@ const app = {
                         <div><b>เลขที่:</b> ${data.receiptNumber}</div>
                         <div><b>วันที่:</b> ${dateStr}</div>
                         <div><b>ประเภท:</b> <span class="${data.type === 'ขาย' ? 'text-emerald-600' : 'text-rose-600'} font-bold">${data.type}</span></div>
+                        ${data.note ? `<div><b>ลูกค้า/หมายเหตุ:</b> ${data.note}</div>` : ''}
                     </div>
                     <div class="space-y-1 mb-3">
                         ${itemsHtml}
@@ -1838,7 +2132,7 @@ const app = {
             const width = 384;
             canvas.width = width;
             let currentY = 30;
-            canvas.height = 360 + (data.items.length * 60);
+            canvas.height = 390 + (data.items.length * 60);
 
             ctx.fillStyle = 'white';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1867,6 +2161,11 @@ const app = {
 
             ctx.fillText("ประเภท: " + data.type, 10, currentY);
             currentY += 30;
+
+            if (data.note) {
+                ctx.fillText("ลูกค้า: " + data.note, 10, currentY);
+                currentY += 30;
+            }
 
             ctx.fillText("---------------------------------------", 0, currentY);
             currentY += 25;
@@ -1982,8 +2281,9 @@ const app = {
 
         const d = new Date(timestamp);
         const receiptNum = "REC" + d.getFullYear().toString().slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
+        const note = itemsToPrint.find(i => i.note)?.note || '';
 
-        this.lastReceiptData = { date: timestamp, type: type, items: formattedItems, total: grandTotal, receiptNumber: receiptNum };
+        this.lastReceiptData = { date: timestamp, type: type, items: formattedItems, total: grandTotal, receiptNumber: receiptNum, note: note };
         this.showPrintModal(this.lastReceiptData);
     },
 
@@ -2002,6 +2302,8 @@ const app = {
         document.getElementById('edit-price').value = item.price;
         document.getElementById('edit-qty').value = item.quantity;
         document.getElementById('edit-unit').value = item.unit;
+        const noteEl = document.getElementById('edit-note');
+        if (noteEl) noteEl.value = item.note || '';
 
         document.getElementById('modal-edit').classList.remove('hidden');
     },
@@ -2011,6 +2313,7 @@ const app = {
         const editDateStr = document.getElementById('edit-date').value;
         const price = parseFloat(document.getElementById('edit-price').value) || 0;
         const quantity = parseFloat(document.getElementById('edit-qty').value) || 0;
+        const noteVal = (document.getElementById('edit-note')?.value || '').trim();
 
         const oldItem = this.data.find(t => t && Number(t.id) === id);
         const [y, m, d] = editDateStr.split('-').map(Number);
@@ -2034,7 +2337,8 @@ const app = {
             price: price,
             quantity: quantity,
             unit: document.getElementById('edit-unit').value,
-            total: Math.round(price * quantity)
+            total: Math.round(price * quantity),
+            note: noteVal || null
         };
 
         Swal.showLoading();
@@ -2055,7 +2359,8 @@ const app = {
                     date: new Date(r.date).getTime(),
                     price: Number(r.price),
                     quantity: Number(r.quantity),
-                    total: Math.round(Number(r.total) || (Number(r.price) * Number(r.quantity)))
+                    total: Math.round(Number(r.total) || (Number(r.price) * Number(r.quantity))),
+                    note: r.note || ''
                 };
                 const idx = this.data.findIndex(t => Number(t.id) === updatedRow.id);
                 if (idx !== -1) this.data[idx] = updatedRow;
@@ -2111,10 +2416,10 @@ const app = {
 
             if (t.type === 'ซื้อ') {
                 inv[k].q += (t.quantity || 0);
-                inv[k].lastBuy = t.price;
+                if (t.price > 0) inv[k].lastBuy = t.price;
             } else {
                 inv[k].q -= (t.quantity || 0);
-                inv[k].lastSell = t.price;
+                if (t.price > 0) inv[k].lastSell = t.price;
             }
 
             inv[k].q = Math.round(inv[k].q * 100) / 100;
@@ -2130,13 +2435,21 @@ const app = {
             const searchStrC = i.c ? i.c.toLowerCase() : '';
             if (stockSearch && !searchStrN.includes(stockSearch) && !searchStrC.includes(stockSearch)) { return; }
             const isLow = i.q <= 5;
+            const safeCat = (i.c || '').replace(/'/g, "\\'").replace(/"/g, '"');
+            const safeProd = (i.n || '').replace(/'/g, "\\'").replace(/"/g, '"');
+            const safeUnit = (i.u || 'กก.').replace(/'/g, "\\'").replace(/"/g, '"');
 
             div.innerHTML += `
             <div class="bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-slate-200 hover:shadow-md hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between group h-full">
                 <div>
                     <div class="flex justify-between items-start mb-2">
                         <span class="text-[10px] md:text-xs font-bold text-slate-400 uppercase tracking-wider group-hover:text-indigo-600 transition">${i.c || '-'}</span>
-                        ${isLow ? '<span class="px-2 py-0.5 bg-rose-100 text-rose-600 text-[9px] md:text-[10px] rounded-full font-bold">สินค้าใกล้หมด</span>' : ''}
+                        <div class="flex items-center gap-1.5">
+                            ${isLow ? '<span class="px-2 py-0.5 bg-rose-100 text-rose-600 text-[9px] md:text-[10px] rounded-full font-bold">สินค้าใกล้หมด</span>' : ''}
+                            <button type="button" onclick="app.openAdjustStockModal('${safeCat}', '${safeProd}', ${i.q}, '${safeUnit}')" class="text-slate-400 hover:text-indigo-600 bg-slate-100 hover:bg-indigo-50 px-2 py-0.5 rounded-lg text-[10px] font-bold transition" title="ปรับยอดสต็อก">
+                                <i class="fa-solid fa-sliders"></i> ปรับยอด
+                            </button>
+                        </div>
                     </div>
                     <h3 class="text-sm md:text-lg font-bold text-slate-700 mb-3 line-clamp-2" title="${i.n || '-'}">${i.n || '-'}</h3>
                 </div>
