@@ -211,6 +211,11 @@
                             <button onclick="app.openDailyCloseModal()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm flex items-center gap-1.5 transition">
                                 <i class="fa-solid fa-cash-register"></i> ปิดร้านวันนี้
                             </button>
+                            <label class="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg shadow-sm border border-slate-200 cursor-pointer select-none">
+                                <input type="checkbox" id="toggle-dash-exp" onchange="app.toggleIncludeExpenses(this.checked)" class="sr-only peer">
+                                <div class="relative w-8 h-4 bg-slate-300 rounded-full peer peer-checked:bg-amber-500 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:after:translate-x-4"></div>
+                                <span class="text-xs font-bold text-slate-600">หักค่าใช้จ่ายร้าน</span>
+                            </label>
                             <div class="flex items-center gap-2 bg-white p-1.5 rounded-lg shadow-sm border border-slate-200">
                                 <span class="text-xs text-indigo-600 font-bold ml-1 hidden sm:inline">เฉพาะวันที่:</span>
                                 <input type="date" id="dash-single-date" onchange="app.renderDashboard()" class="p-1.5 text-xs bg-transparent text-slate-600 outline-none">
@@ -285,7 +290,7 @@
                         <div class="bg-white p-4 lg:p-5 rounded-2xl shadow-lg hover-card border border-slate-100 relative overflow-hidden">
                             <div class="flex justify-between items-start gap-2">
                                 <div class="min-w-0">
-                                    <p class="text-slate-500 text-xs font-medium mb-1">กำไรสุทธิจริง</p>
+                                    <p class="text-slate-500 text-xs font-medium mb-1" id="kpi-profit-label">กำไรสุทธิ (ขาย - ซื้อ)</p>
                                     <h3 class="text-xl lg:text-2xl font-bold text-slate-800 whitespace-nowrap" id="kpi-profit">0 ฿</h3>
                                 </div>
                                 <div class="p-2.5 bg-emerald-100 text-emerald-600 rounded-xl shrink-0">
@@ -590,7 +595,7 @@
                     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                         <div>
                             <h2 class="text-xl md:text-2xl font-bold text-slate-800">ค่าใช้จ่ายร้าน</h2>
-                            <p class="text-slate-500 text-xs md:text-sm">บันทึกค่าน้ำมัน ค่าแรง ค่าไฟ และรายจ่ายดำเนินการ (หักออกจากกำไรสุทธิอัตโนมัติ)</p>
+                            <p class="text-slate-500 text-xs md:text-sm">บันทึกค่าน้ำมัน ค่าแรง ค่าไฟ และรายจ่ายดำเนินการ</p>
                         </div>
                         <button onclick="app.openExpenseModal()" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-sm font-bold shadow-md flex items-center gap-2 transition">
                             <i class="fa-solid fa-plus"></i> บันทึกค่าใช้จ่าย
@@ -847,13 +852,20 @@
                     <i class="fa-solid fa-times"></i>
                 </button>
             </div>
-            <div class="flex items-center gap-2 mb-3 shrink-0">
+            <div class="flex items-center gap-2 mb-2.5 shrink-0">
                 <div class="flex bg-slate-100 p-1 rounded-xl text-xs shrink-0">
                     <button type="button" id="dc-mode-day" onclick="app.setDailyCloseMode('day')" class="px-3 py-1.5 rounded-lg font-bold transition bg-indigo-600 text-white shadow-sm">รายวัน</button>
                     <button type="button" id="dc-mode-month" onclick="app.setDailyCloseMode('month')" class="px-3 py-1.5 rounded-lg font-bold transition text-slate-500 hover:bg-white">รายเดือน</button>
                 </div>
                 <input type="date" id="dc-date-input" onchange="app.renderDailyClose()" class="flex-1 p-1.5 px-2.5 border border-slate-200 rounded-xl text-xs bg-slate-50 text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500">
                 <input type="month" id="dc-month-input" onchange="app.renderDailyClose()" class="hidden flex-1 p-1.5 px-2.5 border border-slate-200 rounded-xl text-xs bg-slate-50 text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+            <div class="flex items-center justify-between bg-amber-50/70 border border-amber-200/70 px-3 py-2 rounded-xl mb-3 shrink-0">
+                <span class="text-xs font-bold text-amber-800"><i class="fa-solid fa-calculator mr-1.5"></i>หักค่าใช้จ่ายร้านในยอดสุทธิ</span>
+                <label class="inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="toggle-dc-exp" onchange="app.toggleIncludeExpenses(this.checked)" class="sr-only peer">
+                    <div class="relative w-9 h-5 bg-slate-300 rounded-full peer peer-checked:bg-amber-500 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+                </label>
             </div>
             <div id="daily-close-body" class="space-y-4 overflow-y-auto pr-1 flex-1"></div>
             <div class="mt-4 pt-3 border-t flex justify-end shrink-0">
@@ -865,6 +877,6 @@
     <div id="global-dropdown"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="app.js?v=10"></script>
+    <script src="app.js?v=11"></script>
 </body>
 </html>

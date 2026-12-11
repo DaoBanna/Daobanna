@@ -73,6 +73,7 @@ const app = {
     priceChartMode: 'year',
     priceFilterInitialized: false,
     dailyCloseMode: 'day',
+    includeExpenses: localStorage.getItem('stock_pro_include_expenses') === 'true',
 
     fmtDec: function(n, digits = 2) {
         return Number(n || 0).toLocaleString('en-US', {
@@ -83,6 +84,23 @@ const app = {
 
     fmtNum: function(n) {
         return Number(n || 0).toLocaleString('en-US');
+    },
+
+    toggleIncludeExpenses: function(val) {
+        this.includeExpenses = Boolean(val);
+        localStorage.setItem('stock_pro_include_expenses', this.includeExpenses ? 'true' : 'false');
+        this.syncExpenseToggles();
+        this.renderDashboard();
+        if (!document.getElementById('modal-daily-close').classList.contains('hidden')) {
+            this.renderDailyClose();
+        }
+    },
+
+    syncExpenseToggles: function() {
+        const dashToggle = document.getElementById('toggle-dash-exp');
+        const dcToggle = document.getElementById('toggle-dc-exp');
+        if (dashToggle) dashToggle.checked = this.includeExpenses;
+        if (dcToggle) dcToggle.checked = this.includeExpenses;
     },
 
     getCurrentMondayKey: function() {
@@ -158,6 +176,7 @@ const app = {
             localStorage.removeItem(CACHE_TIME_KEY);
         } catch {}
 
+        this.syncExpenseToggles();
         this.setupListeners();
 
         const multiDate = document.getElementById('multi-date');
@@ -720,6 +739,7 @@ const app = {
         if (dateEl) dateEl.value = `${yyyy}-${mm}-${dd}`;
         if (monthEl) monthEl.value = `${yyyy}-${mm}`;
 
+        this.syncExpenseToggles();
         this.setDailyCloseMode('day');
         document.getElementById('modal-daily-close').classList.remove('hidden');
     },
@@ -778,7 +798,8 @@ const app = {
         const totalBuy = buyItems.reduce((s, t) => s + Math.round(t.total || 0), 0);
         const totalSell = sellItems.reduce((s, t) => s + Math.round(t.total || 0), 0);
         const totalExp = matchedExpenses.reduce((s, e) => s + Math.round(e.amount || 0), 0);
-        const netCash = totalSell - totalBuy - totalExp;
+        const netCash = this.includeExpenses ? (totalSell - totalBuy - totalExp) : (totalSell - totalBuy);
+        const netFormulaText = this.includeExpenses ? 'เงินสดสุทธิ (ขาย - ซื้อ - ค่าใช้จ่าย)' : 'เงินสดสุทธิ (ขาย - ซื้อ)';
 
         const buyBills = new Set(buyItems.map(t => t.date)).size;
         const sellBills = new Set(sellItems.map(t => t.date)).size;
@@ -852,7 +873,7 @@ const app = {
             </div>
             <div class="bg-slate-900 text-white p-4 rounded-2xl flex justify-between items-center">
                 <div>
-                    <div class="text-xs text-slate-400">เงินสดสุทธิ (ขาย - ซื้อ - ค่าใช้จ่าย)</div>
+                    <div class="text-xs text-slate-400">${netFormulaText}</div>
                     <div class="text-[11px] text-slate-400 mt-0.5">รวม ${this.fmtNum(matchedItems.length)} รายการซื้อขาย • ${this.fmtNum(matchedExpenses.length)} ค่าใช้จ่าย</div>
                 </div>
                 <div class="text-2xl font-extrabold ${netCash >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
@@ -1427,12 +1448,14 @@ const app = {
         const totalSales = filtered.filter(t => t.type === 'ขาย').reduce((s, t) => s + Math.round(t.total || 0), 0);
         const totalCost = filtered.filter(t => t.type === 'ซื้อ').reduce((s, t) => s + Math.round(t.total || 0), 0);
         const totalExpenses = filteredExpenses.reduce((s, e) => s + Math.round(e.amount || 0), 0);
-        const profit = totalSales - totalCost - totalExpenses;
+        const profit = this.includeExpenses ? (totalSales - totalCost - totalExpenses) : (totalSales - totalCost);
 
         document.getElementById('kpi-sales').textContent = Math.round(totalSales).toLocaleString() + ' ฿';
         document.getElementById('kpi-cost').textContent = Math.round(totalCost).toLocaleString() + ' ฿';
         const kpiExpEl = document.getElementById('kpi-expenses');
         if (kpiExpEl) kpiExpEl.textContent = Math.round(totalExpenses).toLocaleString() + ' ฿';
+        const kpiProfitLabel = document.getElementById('kpi-profit-label');
+        if (kpiProfitLabel) kpiProfitLabel.textContent = this.includeExpenses ? 'กำไรสุทธิ (หักค่าใช้จ่าย)' : 'กำไรสุทธิ (ขาย - ซื้อ)';
         document.getElementById('kpi-profit').textContent = Math.round(profit).toLocaleString() + ' ฿';
 
         let profitPercent = 0;
