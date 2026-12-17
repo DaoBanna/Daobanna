@@ -1,6 +1,6 @@
 {
-  "name": "Stock Pro - บ้านนา ค้าของเก่า",
-  "short_name": "Stock Pro",
+  "name": "บ้านนา ค้าของเก่า - ระบบจัดการสต็อก",
+  "short_name": "บ้านนา ค้าของเก่า",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#020617",

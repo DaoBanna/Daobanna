@@ -5,6 +5,7 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const CACHE_KEY = 'stock_pro_data';
 const CACHE_TIME_KEY = 'stock_pro_time';
 const EXPENSE_CACHE_KEY = 'stock_pro_expenses';
+const AUTO_RETURN_MS = 5 * 60 * 1000;
 
 const cacheDB = {
     dbPromise: null,
@@ -73,6 +74,7 @@ const app = {
     priceChartMode: 'year',
     priceFilterInitialized: false,
     dailyCloseMode: 'day',
+    autoReturnTimer: null,
     includeExpenses: localStorage.getItem('stock_pro_include_expenses') === 'true',
 
     fmtDec: function(n, digits = 2) {
@@ -137,22 +139,35 @@ const app = {
         btn.disabled = true;
         btn.innerHTML = '<span>กำลังตรวจสอบ...</span>';
 
+        let authResult;
         try {
-            const { error } = await db.auth.signInWithPassword({ email, password: passVal });
-            if (error) throw error;
+            authResult = await db.auth.signInWithPassword({ email, password: passVal });
+        } catch (err) {
+            Swal.fire('เชื่อมต่อไม่สำเร็จ', err.message || 'ไม่สามารถเชื่อมต่อระบบได้', 'error');
+            btn.disabled = false;
+            btn.innerHTML = '<span>เข้าสู่ระบบ</span><i class="fa-solid fa-arrow-right text-xs"></i>';
+            return;
+        }
 
-            localStorage.setItem('stock_pro_login_week', this.getCurrentMondayKey());
-            document.getElementById('login-screen').classList.add('hidden');
-            document.getElementById('login-pass').value = '';
+        if (authResult.error || !authResult.data?.session) {
+            Swal.fire('เข้าสู่ระบบไม่สำเร็จ', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'error');
+            btn.disabled = false;
+            btn.innerHTML = '<span>เข้าสู่ระบบ</span><i class="fa-solid fa-arrow-right text-xs"></i>';
+            return;
+        }
 
+        localStorage.setItem('stock_pro_login_week', this.getCurrentMondayKey());
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('login-pass').value = '';
+        btn.disabled = false;
+        btn.innerHTML = '<span>เข้าสู่ระบบ</span><i class="fa-solid fa-arrow-right text-xs"></i>';
+
+        try {
             this.fetchData(true);
             this.subscribeRealtime();
             this.subscribePrinterStatus();
         } catch (err) {
-            Swal.fire('เข้าสู่ระบบไม่สำเร็จ', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'error');
-        } finally {
-            btn.disabled = false;
-            btn.innerHTML = '<span>เข้าสู่ระบบ</span><i class="fa-solid fa-arrow-right text-xs"></i>';
+            console.error(err);
         }
     },
 
@@ -178,6 +193,8 @@ const app = {
 
         this.syncExpenseToggles();
         this.setupListeners();
+        this.setupAutoReturnListeners();
+        this.startWelcomeClock();
 
         const multiDate = document.getElementById('multi-date');
         if (multiDate) {
@@ -225,6 +242,123 @@ const app = {
                 if (ok) this.fetchData(false);
             }
         });
+    },
+
+    isWelcomeVisible: function() {
+        const welcome = document.getElementById('welcome-screen');
+        return Boolean(welcome && !welcome.classList.contains('hidden'));
+    },
+
+    isMultiModalActive: function() {
+        const modalMulti = document.getElementById('modal-multi');
+        return Boolean(modalMulti && !modalMulti.classList.contains('hidden'));
+    },
+
+    hasOverlayModalOpen: function() {
+        const modalIds = ['modal-edit', 'modal-expense', 'modal-daily-close', 'native-print-modal'];
+        const hasDomModal = modalIds.some(id => {
+            const el = document.getElementById(id);
+            return el && !el.classList.contains('hidden');
+        });
+        const hasSwal = Boolean(document.querySelector('.swal2-container'));
+        return hasDomModal || hasSwal;
+    },
+
+    resetAutoReturnTimer: function() {
+        if (this.autoReturnTimer) {
+            clearTimeout(this.autoReturnTimer);
+            this.autoReturnTimer = null;
+        }
+        if (this.isWelcomeVisible()) return;
+        if (this.isMultiModalActive()) return;
+
+        this.autoReturnTimer = setTimeout(() => {
+            if (this.isWelcomeVisible()) return;
+            if (this.isMultiModalActive()) {
+                this.resetAutoReturnTimer();
+                return;
+            }
+            if (this.hasOverlayModalOpen()) {
+                this.resetAutoReturnTimer();
+                return;
+            }
+            this.returnToWelcome();
+        }, AUTO_RETURN_MS);
+    },
+
+    setupAutoReturnListeners: function() {
+        const bump = () => {
+            if (!this.isWelcomeVisible() && !this.isMultiModalActive()) {
+                this.resetAutoReturnTimer();
+            }
+        };
+        ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(evt => {
+            document.addEventListener(evt, bump, { passive: true });
+        });
+    },
+
+    startWelcomeClock: function() {
+        const updateClock = () => {
+            const now = new Date();
+            const dateEl = document.getElementById('welcome-date');
+            const timeEl = document.getElementById('welcome-time');
+            if (dateEl) {
+                dateEl.textContent = now.toLocaleDateString('th-TH', {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric'
+                });
+            }
+            if (timeEl) {
+                timeEl.textContent = now.toLocaleTimeString('th-TH', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hour12: false
+                });
+            }
+        };
+        updateClock();
+        setInterval(updateClock, 1000);
+    },
+
+    openWelcomeSection: function(target) {
+        const welcome = document.getElementById('welcome-screen');
+        const finishOpen = () => {
+            if (welcome) welcome.classList.add('hidden');
+            if (target === 'daily-close') {
+                this.switchView('dashboard');
+                this.openDailyCloseModal();
+            } else {
+                this.switchView(target || 'dashboard');
+            }
+            this.resetAutoReturnTimer();
+        };
+
+        if (welcome && !welcome.classList.contains('hidden')) {
+            welcome.style.opacity = '0';
+            setTimeout(finishOpen, 250);
+        } else {
+            finishOpen();
+        }
+    },
+
+    returnToWelcome: function() {
+        if (this.autoReturnTimer) {
+            clearTimeout(this.autoReturnTimer);
+            this.autoReturnTimer = null;
+        }
+        const mobileMenu = document.getElementById('mobile-menu');
+        if (mobileMenu) mobileMenu.classList.add('hidden');
+
+        const welcome = document.getElementById('welcome-screen');
+        if (welcome) {
+            welcome.classList.remove('hidden');
+            requestAnimationFrame(() => {
+                welcome.style.opacity = '1';
+            });
+        }
     },
 
     saveCache: function() {
@@ -351,12 +485,7 @@ const app = {
         if (action === 'add') {
             this.openMultiModal();
         } else {
-            const welcome = document.getElementById('welcome-screen');
-            welcome.style.opacity = '0';
-            setTimeout(() => {
-                welcome.classList.add('hidden');
-                this.switchView('dashboard');
-            }, 700);
+            this.openWelcomeSection('dashboard');
         }
     },
 
@@ -542,6 +671,7 @@ const app = {
         }
 
         document.getElementById('modal-expense').classList.remove('hidden');
+        this.resetAutoReturnTimer();
         setTimeout(() => amountEl.focus(), 100);
     },
 
@@ -593,6 +723,7 @@ const app = {
             this.saveCache();
             this.processData();
             document.getElementById('modal-expense').classList.add('hidden');
+            this.resetAutoReturnTimer();
             Swal.fire({ title: 'บันทึกเรียบร้อย!', icon: 'success', timer: 1000, showConfirmButton: false });
         } catch (err) {
             Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
@@ -613,6 +744,7 @@ const app = {
                     this.expenses = this.expenses.filter(e => Number(e.id) !== Number(id));
                     this.saveCache();
                     this.processData();
+                    this.resetAutoReturnTimer();
                     Swal.fire({ title: 'ลบแล้ว', icon: 'success', timer: 1000, showConfirmButton: false });
                 } catch (err) {
                     Swal.fire('Error', err.message, 'error');
@@ -742,6 +874,7 @@ const app = {
         this.syncExpenseToggles();
         this.setDailyCloseMode('day');
         document.getElementById('modal-daily-close').classList.remove('hidden');
+        this.resetAutoReturnTimer();
     },
 
     setDailyCloseMode: function(mode) {
@@ -905,6 +1038,7 @@ const app = {
     },
 
     openAdjustStockModal: async function(category, product, currentQty, unit) {
+        this.resetAutoReturnTimer();
         const { value: actualQtyStr } = await Swal.fire({
             title: `ปรับยอดสต็อก: ${product}`,
             html: `<p class="text-sm text-slate-500 mb-2">ยอดในระบบตอนนี้: <b>${this.fmtNum(currentQty)} ${unit}</b></p><p class="text-xs text-slate-400">กรอกจำนวนของจริงที่เหลือหน้าลาน (ระบบจะลงบิลปรับยอดราคา 0 ฿ ให้อัตโนมัติ)</p>`,
@@ -917,12 +1051,21 @@ const app = {
             confirmButtonColor: '#4f46e5'
         });
 
-        if (actualQtyStr === undefined || actualQtyStr === '') return;
+        if (actualQtyStr === undefined || actualQtyStr === '') {
+            this.resetAutoReturnTimer();
+            return;
+        }
         const actualQty = parseFloat(actualQtyStr);
-        if (isNaN(actualQty)) return;
+        if (isNaN(actualQty)) {
+            this.resetAutoReturnTimer();
+            return;
+        }
 
         const diff = Math.round((actualQty - currentQty) * 100) / 100;
-        if (diff === 0) return Swal.fire('ยอดตรงกันแล้ว', 'ไม่มีส่วนต่างที่ต้องปรับ', 'info');
+        if (diff === 0) {
+            this.resetAutoReturnTimer();
+            return Swal.fire('ยอดตรงกันแล้ว', 'ไม่มีส่วนต่างที่ต้องปรับ', 'info');
+        }
 
         const type = diff > 0 ? 'ซื้อ' : 'ขาย';
         const qty = Math.abs(diff);
@@ -963,8 +1106,10 @@ const app = {
                 this.processData();
             }
 
+            this.resetAutoReturnTimer();
             Swal.fire({ title: 'ปรับยอดสำเร็จ!', text: `ปรับเป็น ${this.fmtNum(actualQty)} ${unit} เรียบร้อย`, icon: 'success', timer: 1200, showConfirmButton: false });
         } catch (err) {
+            this.resetAutoReturnTimer();
             Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
         }
     },
@@ -1386,6 +1531,8 @@ const app = {
             activeNav.classList.remove('text-slate-300');
         }
 
+        this.resetAutoReturnTimer();
+
         if (viewId === 'dashboard') {
             if (target) target.classList.remove('opacity-0');
             this.renderDashboard();
@@ -1630,7 +1777,7 @@ const app = {
                     responsive: true,
                     maintainAspectRatio: false,
                     cutout: '70%',
-                    plugins: { legend: { position: 'right' } }
+                    plugins: { legend: { position: window.innerWidth < 1280 ? 'bottom' : 'right' } }
                 }
             });
         }
@@ -1761,7 +1908,7 @@ const app = {
         const pageData = this.filteredData.slice(start, start + this.rowsPerPage);
 
         if (pageData.length === 0) {
-            tbody.innerHTML = `<tr class="block md:table-row"><td colspan="7" class="p-8 text-center text-slate-400 block md:table-cell">ไม่พบข้อมูล</td></tr>`;
+            tbody.innerHTML = `<tr class="block xl:table-row"><td colspan="7" class="p-8 text-center text-slate-400 block xl:table-cell">ไม่พบข้อมูล</td></tr>`;
             this.renderPagination(0);
             return;
         }
@@ -1787,28 +1934,28 @@ const app = {
             const noteHtml = t.note ? `<div class="text-[10px] text-indigo-500 font-medium mt-0.5 truncate"><i class="fa-solid fa-tag mr-1"></i>${t.note}</div>` : '';
 
             const tr = document.createElement('tr');
-            tr.className = "block md:table-row bg-white border border-slate-200 md:border-b md:border-slate-100 md:border-x-0 md:border-t-0 rounded-lg md:rounded-none mb-3 md:mb-0 shadow-sm md:shadow-none hover:bg-slate-50 transition";
+            tr.className = "block xl:table-row bg-white border border-slate-200 xl:border-b xl:border-slate-100 xl:border-x-0 xl:border-t-0 rounded-lg xl:rounded-none mb-3 xl:mb-0 shadow-sm xl:shadow-none hover:bg-slate-50 transition";
 
             tr.innerHTML = `
-                <td class="md:hidden p-3 block">
+                <td class="xl:hidden p-3 block">
                     <div class="flex items-center justify-between mb-3">
                         <div class="flex-1 min-w-0 pr-2">
                             <div class="font-bold text-sm text-slate-800 truncate">${t.product || '-'}</div>
                             <div class="text-[10px] text-slate-400 mb-1 truncate">${t.category || '-'}</div>
                             ${noteHtml}
-                            <div class="flex items-center gap-1 text-[9px] text-slate-500 mt-0.5">
+                            <div class="flex items-center gap-1 text-[10px] text-slate-500 mt-0.5">
                                 <i class="fa-regular fa-clock"></i> ${dateStr} ${timeStr}
                             </div>
-                            <div class="text-[9px] font-bold text-indigo-500 mt-0.5">${refId}</div>
+                            <div class="text-[10px] font-bold text-indigo-500 mt-0.5">${refId}</div>
                         </div>
 
-                        <div class="flex flex-col items-center justify-center px-2 border-x border-slate-100 min-w-[75px] shrink-0">
+                        <div class="flex flex-col items-center justify-center px-2 border-x border-slate-100 min-w-[80px] shrink-0">
                             <div class="mb-1">${badge}</div>
-                            <div class="text-[10px] text-slate-500 whitespace-nowrap">${(t.price || 0).toLocaleString()} x ${(t.quantity || 0).toLocaleString()}</div>
-                            <div class="text-[9px] text-slate-400">${t.unit || ''}</div>
+                            <div class="text-[11px] text-slate-500 whitespace-nowrap">${(t.price || 0).toLocaleString()} x ${(t.quantity || 0).toLocaleString()}</div>
+                            <div class="text-[10px] text-slate-400">${t.unit || ''}</div>
                         </div>
 
-                        <div class="flex flex-col items-end justify-center pl-2 min-w-[70px] shrink-0">
+                        <div class="flex flex-col items-end justify-center pl-2 min-w-[75px] shrink-0">
                             <div class="font-bold text-sm text-indigo-600">${displayTotal.toLocaleString()} ฿</div>
                         </div>
                     </div>
@@ -1820,22 +1967,24 @@ const app = {
                     </div>
                 </td>
 
-                <td class="hidden md:table-cell p-3 md:p-4 text-slate-500 text-sm">
+                <td class="hidden xl:table-cell p-4 text-slate-500 text-sm whitespace-nowrap">
                     ${dateStr} <span class="text-[10px] text-slate-400 block">${timeStr} <b class="text-indigo-400">${refId}</b></span>
                 </td>
-                <td class="hidden md:table-cell p-3 md:p-4">${badge}</td>
-                <td class="hidden md:table-cell p-3 md:p-4 font-medium text-slate-700">
+                <td class="hidden xl:table-cell p-4">${badge}</td>
+                <td class="hidden xl:table-cell p-4 font-medium text-slate-700 text-sm">
                     ${t.product || '-'}
-                    <div class="text-[10px] md:text-xs text-slate-400">${t.category || '-'}</div>
+                    <div class="text-xs text-slate-400">${t.category || '-'}</div>
                     ${noteHtml}
                 </td>
-                <td class="hidden md:table-cell p-3 md:p-4 text-right">${(t.price || 0).toLocaleString()}</td>
-                <td class="hidden md:table-cell p-3 md:p-4 text-right">${(t.quantity || 0).toLocaleString()} ${t.unit || ''}</td>
-                <td class="hidden md:table-cell p-3 md:p-4 text-right font-bold text-slate-700">${displayTotal.toLocaleString()}</td>
-                <td class="hidden md:table-cell p-3 md:p-4 text-center whitespace-nowrap">
-                    <button class="text-indigo-500 hover:text-indigo-700 mx-1 p-1.5 bg-indigo-50 rounded-full transition" onclick="app.reprintReceipt(${t.date}, '${t.type}')" title="พิมพ์ใบเสร็จ"><i class="fa-solid fa-print"></i></button>
-                    <button class="text-amber-500 hover:text-amber-700 mx-1 p-1.5 bg-amber-50 rounded-full transition" onclick="app.openEditModal(${t.id})" title="แก้ไข"><i class="fa-solid fa-edit"></i></button>
-                    <button class="text-rose-400 hover:text-rose-600 mx-1 p-1.5 bg-rose-50 rounded-full transition" onclick="app.deleteItem(${t.id})" title="ลบ"><i class="fa-solid fa-trash"></i></button>
+                <td class="hidden xl:table-cell p-4 text-right text-sm whitespace-nowrap">${(t.price || 0).toLocaleString()}</td>
+                <td class="hidden xl:table-cell p-4 text-right text-sm whitespace-nowrap">${(t.quantity || 0).toLocaleString()} ${t.unit || ''}</td>
+                <td class="hidden xl:table-cell p-4 text-right font-bold text-slate-700 text-sm whitespace-nowrap">${displayTotal.toLocaleString()}</td>
+                <td class="hidden xl:table-cell p-4 text-center whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1">
+                        <button class="text-indigo-500 hover:text-indigo-700 w-7 h-7 bg-indigo-50 rounded-full transition flex items-center justify-center" onclick="app.reprintReceipt(${t.date}, '${t.type}')" title="พิมพ์ใบเสร็จ"><i class="fa-solid fa-print text-xs"></i></button>
+                        <button class="text-amber-500 hover:text-amber-700 w-7 h-7 bg-amber-50 rounded-full transition flex items-center justify-center" onclick="app.openEditModal(${t.id})" title="แก้ไข"><i class="fa-solid fa-edit text-xs"></i></button>
+                        <button class="text-rose-400 hover:text-rose-600 w-7 h-7 bg-rose-50 rounded-full transition flex items-center justify-center" onclick="app.deleteItem(${t.id})" title="ลบ"><i class="fa-solid fa-trash text-xs"></i></button>
+                    </div>
                 </td>
             `;
             tbody.appendChild(tr);
@@ -1872,6 +2021,10 @@ const app = {
 
     openMultiModal: function() {
         document.getElementById('modal-multi').classList.remove('hidden');
+        if (this.autoReturnTimer) {
+            clearTimeout(this.autoReturnTimer);
+            this.autoReturnTimer = null;
+        }
         document.getElementById('multi-items-body').innerHTML = '';
         const emptyState = document.getElementById('multi-empty-state');
         if (emptyState) emptyState.classList.remove('hidden');
@@ -1885,13 +2038,13 @@ const app = {
 
         const typeSelect = document.getElementById('multi-type');
         typeSelect.value = 'ซื้อ';
-        typeSelect.className = "modal-input bg-white/95 border-0 rounded-xl shadow-sm focus:ring-2 focus:ring-indigo-400 outline-none font-bold text-rose-600 w-28 md:w-36";
+        typeSelect.className = "modal-input w-[100px] shrink-0 bg-white/95 border-0 rounded-xl shadow-sm focus:ring-2 focus:ring-indigo-400 outline-none font-bold text-rose-600";
 
         typeSelect.onchange = () => {
             if (typeSelect.value === 'ขาย') {
-                typeSelect.className = "modal-input bg-white/95 border-0 rounded-xl shadow-sm focus:ring-2 focus:ring-indigo-400 outline-none font-bold text-emerald-600 w-28 md:w-36";
+                typeSelect.className = "modal-input w-[100px] shrink-0 bg-white/95 border-0 rounded-xl shadow-sm focus:ring-2 focus:ring-indigo-400 outline-none font-bold text-emerald-600";
             } else {
-                typeSelect.className = "modal-input bg-white/95 border-0 rounded-xl shadow-sm focus:ring-2 focus:ring-indigo-400 outline-none font-bold text-rose-600 w-28 md:w-36";
+                typeSelect.className = "modal-input w-[100px] shrink-0 bg-white/95 border-0 rounded-xl shadow-sm focus:ring-2 focus:ring-indigo-400 outline-none font-bold text-rose-600";
             }
             this.renderQuickPick();
         };
@@ -1909,6 +2062,7 @@ const app = {
 
     closeMultiModal: function() {
         document.getElementById('modal-multi').classList.add('hidden');
+        this.resetAutoReturnTimer();
     },
 
     getCategoryTheme: function(category) {
@@ -1947,7 +2101,7 @@ const app = {
         const container = document.getElementById('quick-pick-cats');
         if (!container) return;
 
-        const topCats = ['all', ...this.categories.slice(0, 10)];
+        const topCats = ['all', ...this.categories];
         container.innerHTML = topCats.map(cat => {
             const isActive = (this.quickCategory || 'all') === cat;
             const label = cat === 'all' ? '⭐ ยอดนิยม' : cat;
@@ -2331,6 +2485,7 @@ const app = {
             });
             const printModal = document.getElementById('native-print-modal');
             if (printModal) printModal.remove();
+            this.resetAutoReturnTimer();
         } catch (err) {
             Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
         }
@@ -2389,11 +2544,12 @@ const app = {
                     <i class="fa-brands fa-bluetooth text-xl"></i> พิมพ์ไร้สาย (Bluetooth มือถือ)
                 </button>
 
-                <button onclick="document.getElementById('native-print-modal').remove()" class="w-full py-2.5 bg-slate-100 border border-slate-200 text-slate-500 rounded-2xl font-bold hover:bg-slate-200 transition">ปิดหน้าต่าง</button>
+                <button onclick="document.getElementById('native-print-modal').remove(); app.resetAutoReturnTimer();" class="w-full py-2.5 bg-slate-100 border border-slate-200 text-slate-500 rounded-2xl font-bold hover:bg-slate-200 transition">ปิดหน้าต่าง</button>
             </div>
         `;
         document.body.appendChild(modal);
         app.lastReceiptData = data;
+        this.resetAutoReturnTimer();
     },
 
     printWebBluetoothCanvas: async function(data) {
@@ -2609,6 +2765,7 @@ const app = {
         if (noteEl) noteEl.value = item.note || '';
 
         document.getElementById('modal-edit').classList.remove('hidden');
+        this.resetAutoReturnTimer();
     },
 
     saveEditItem: async function() {
@@ -2673,6 +2830,7 @@ const app = {
 
             Swal.fire({ title: 'สำเร็จ', text: 'แก้ไขเรียบร้อย', icon: 'success', timer: 1000, showConfirmButton: false });
             document.getElementById('modal-edit').classList.add('hidden');
+            this.resetAutoReturnTimer();
         } catch (err) {
             Swal.fire('Error', err.message, 'error');
         }
@@ -2693,6 +2851,7 @@ const app = {
                     this.data = this.data.filter(t => Number(t.id) !== Number(id));
                     this.saveCache();
                     this.processData();
+                    this.resetAutoReturnTimer();
 
                     Swal.fire({ title: 'ลบแล้ว', icon: 'success', timer: 1000, showConfirmButton: false });
                 } catch (err) {
